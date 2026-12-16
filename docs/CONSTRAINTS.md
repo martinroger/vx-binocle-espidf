@@ -16,6 +16,7 @@
 - **MCPWM Low-Side Drive Inversion**: Emulator MCPWM output generators must be inverted at the GPIO matrix to properly sink/switch vehicle pull-up circuits without float states.
 - **ADC Voltage Limits**: Internal ESP32-S3 ADCs and ADS1115 external ADCs must be strictly protected via voltage dividers/clamping to avoid exceeding 3.3V reference limits.
 - **Hardware v0.3 Pin Alignment**: In Interface Board HW v0.3, PWM Coolant and PWM RPM pins are swapped relative to legacy prototypes. Firmware defaults must reflect the updated board revision.
+- **Hardware Revision Selection**: The interface board revision (pre-v0.3, v0.3, v0.4) is the Kconfig choice in `common/hw_revision`. v0.4 is the first revision with an I2C FRAM (Infineon FM24CL16B, 2 kB, answers on 0x50 to 0x57). Code that depends on the revision uses `vx::hw` from `hw_revision.hpp`, never a hard-coded assumption, and CI builds one image per revision.
 
 ---
 

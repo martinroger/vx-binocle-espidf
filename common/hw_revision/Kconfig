@@ -1,0 +1,62 @@
+menu "VX Binocle hardware revision"
+
+    choice HARDWARE_REVISION
+        prompt "Interface board hardware revision"
+        default HW_REV_V0_3
+        help
+            Select the interface board revision this image is built for.
+            - pre-v0.3: prototypes with the coolant and RPM capture GPIOs swapped.
+            - v0.3: current production layout, no FRAM.
+            - v0.4: first revision with an I2C FRAM (FM24CL16B) on the shared I2C bus.
+            CI builds one image per revision. Flash the image that matches the board.
+
+        config HW_REV_PRE_V0_3
+            bool "pre-v0.3 (Coolant GPIO 4, RPM GPIO 6)"
+
+        config HW_REV_V0_3
+            bool "v0.3 (Coolant GPIO 6, RPM GPIO 4)"
+
+        config HW_REV_V0_4
+            bool "v0.4 (v0.3 layout plus I2C FRAM)"
+    endchoice
+
+    config HW_REV_NAME
+        string
+        default "pre-v0.3" if HW_REV_PRE_V0_3
+        default "v0.3" if HW_REV_V0_3
+        default "v0.4" if HW_REV_V0_4
+
+    config HW_REV_NUMBER
+        int
+        default 2 if HW_REV_PRE_V0_3
+        default 3 if HW_REV_V0_3
+        default 4 if HW_REV_V0_4
+        help
+            Revision as a number: the minor version for v0.x, 2 for pre-v0.3 boards.
+            Use it for "this revision or later" checks.
+
+    config HW_HAS_FRAM
+        bool
+        default y if HW_REV_V0_4
+        default n
+
+    config FRAM_I2C_ADDRESS
+        hex "FRAM I2C base address"
+        depends on HW_HAS_FRAM
+        range 0x50 0x50
+        default 0x50
+        help
+            7-bit base I2C address of the FRAM (Infineon FM24CL16B, 16 kbit).
+            The FM24CL16B has no address pins: the three low address bits select
+            one of its eight 256-byte pages, so it answers on 0x50 to 0x57 and
+            those addresses must stay free on the bus. The bus also carries the
+            ADS1115 (0x48) and the TCA9555 (0x20).
+
+    config FRAM_SIZE_BYTES
+        int "FRAM size in bytes"
+        depends on HW_HAS_FRAM
+        default 2048
+        help
+            Capacity of the fitted FRAM: 2048 bytes for the FM24CL16B (16 kbit).
+
+endmenu

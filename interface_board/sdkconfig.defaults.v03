@@ -1,0 +1,3 @@
+# Profile: v0.3 Hardware Revision
+# Same as the Kconfig default; kept so every revision has an explicit profile
+CONFIG_HW_REV_V0_3=y

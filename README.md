@@ -157,12 +157,29 @@ python tools/manage_dependencies.py
 
 `tools/manage_dependencies.py` rewrites only the *Version Requirement* column of the dependency matrix above. Update the *Locally Installed Version* column by hand from each `dependencies.lock`, including the rows that come from `common/display_hw`.
 
+### Hardware revisions (interface board)
+
+The interface board revision is a Kconfig choice in `common/hw_revision` (menuconfig: *VX Binocle hardware revision*), shared by `interface_board` and `factory apps/ITF factory app`:
+
+| Revision | Kconfig | Profile | Differences |
+| :--- | :--- | :--- | :--- |
+| pre-v0.3 | `CONFIG_HW_REV_PRE_V0_3` | `sdkconfig.defaults.prev03` | Coolant and RPM capture GPIOs swapped (4 / 6) |
+| v0.3 | `CONFIG_HW_REV_V0_3` (default) | `sdkconfig.defaults.v03` | Reference layout |
+| v0.4 | `CONFIG_HW_REV_V0_4` | `sdkconfig.defaults.v04` | v0.3 layout plus an Infineon FM24CL16B I2C FRAM, 2 kB at 0x50 to 0x57 (`CONFIG_HW_HAS_FRAM`) |
+
+C++ code reads the choice through `vx::hw` in `hw_revision.hpp` (`REVISION`, `REVISION_NAME`, `HAS_FRAM`, `isAtLeast()`). Both apps log the revision at boot, and the ITF factory app shows it next to its version.
+
+CI builds the interface board and the ITF factory app once per revision. The release assets carry the revision in their names, for example `interface_board_v04_app.bin`, `ITF_factory_app_v04_storage.bin` and `ITF_v04_bennu.bin`. Flash the image that matches the board.
+
 ### CMake presets (interface board)
 
-`interface_board` and `factory apps/ITF factory app` have a `CMakePresets.json` with two presets:
+`interface_board` and `factory apps/ITF factory app` have a `CMakePresets.json` with three presets:
 
-- `default`: current hardware (v0.3 and later), build directory `build/default`.
-- `prev03`: hardware older than v0.3, where the coolant and RPM capture GPIOs are swapped. It adds `sdkconfig.defaults.prev03` on top of `sdkconfig.defaults`, build directory `build/prev03`.
+- `default`: v0.3 hardware (the Kconfig default), build directory `build/default`.
+- `prev03`: hardware older than v0.3. It adds `sdkconfig.defaults.prev03` on top of `sdkconfig.defaults`, build directory `build/prev03`.
+- `v04`: v0.4 hardware with the FRAM. It adds `sdkconfig.defaults.v04`, build directory `build/v04`.
+
+Without presets, pick a revision with `idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.v04" build` after deleting `sdkconfig`.
 
 Each preset keeps its `sdkconfig` in its build directory. After changing `sdkconfig.defaults`, delete `build/<preset>/sdkconfig`, or the old values stay in use.
 

@@ -4,6 +4,9 @@
 # CMakeLists in this exact order for cmake to work correctly
 cmake_minimum_required(VERSION 3.5)
 
+# Hardware revision choice (pre-v0.3 / v0.3 / v0.4), shared with the ITF factory app
+set(EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/../common/hw_revision)
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # include_directories(${CMAKE_CURRENT_LIST_DIR}/main/conf)
 # Flags for everyone (C and C++)

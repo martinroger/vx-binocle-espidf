@@ -54,6 +54,7 @@ jobs:
             interface_board:
               - 'interface_board/**'
               - 'common/*'
+              - 'common/hw_revision/**'
               - *not_docs
             left_screen:
               - 'left_screen/**'
@@ -69,6 +70,7 @@ jobs:
               - 'factory apps/ITF factory app/**'
               - 'interface_board/main/**'
               - 'common/*'
+              - 'common/hw_revision/**'
               - 'bennu/**'
               - *not_docs
             ldb_factory:
@@ -84,7 +86,7 @@ jobs:
 
   build:
     needs: changes
-    name: Build ${{ matrix.project_path }}
+    name: Build ${{ matrix.project_path }}${{ matrix.hw_rev && format(' (HW {0})', matrix.hw_rev) || '' }}
     runs-on: ubuntu-latest
     # A dependency fetch that waits for credentials must not hold the runner for 6 hours.
     timeout-minutes: 30
@@ -102,6 +104,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Interface board images are built once per hardware revision
+        # (common/hw_revision/Kconfig). hw_rev names the
+        # sdkconfig.defaults.<hw_rev> profile added on top of sdkconfig.defaults
+        # and becomes part of the binary names. Display and emulator images have
+        # no revision.
         include:
           - project_path: 'emulator-console'
             app_bin: 'emulator-console.bin'
@@ -111,6 +118,17 @@ jobs:
             app_bin: 'interface_board.bin'
             target: 'esp32s3'
             change_key: 'interface_board'
+            hw_rev: 'prev03'
+          - project_path: 'interface_board'
+            app_bin: 'interface_board.bin'
+            target: 'esp32s3'
+            change_key: 'interface_board'
+            hw_rev: 'v03'
+          - project_path: 'interface_board'
+            app_bin: 'interface_board.bin'
+            target: 'esp32s3'
+            change_key: 'interface_board'
+            hw_rev: 'v04'
           - project_path: 'left_screen'
             app_bin: 'left_screen.bin'
             target: 'esp32s3'
@@ -125,6 +143,21 @@ jobs:
             bennu_target: 'ITF'
             target: 'esp32s3'
             change_key: 'itf_factory'
+            hw_rev: 'prev03'
+          - project_path: 'factory apps/ITF factory app'
+            app_bin: 'ITF_factory.bin'
+            extra_bin: 'storage.bin'
+            bennu_target: 'ITF'
+            target: 'esp32s3'
+            change_key: 'itf_factory'
+            hw_rev: 'v03'
+          - project_path: 'factory apps/ITF factory app'
+            app_bin: 'ITF_factory.bin'
+            extra_bin: 'storage.bin'
+            bennu_target: 'ITF'
+            target: 'esp32s3'
+            change_key: 'itf_factory'
+            hw_rev: 'v04'
           - project_path: 'factory apps/left display factory app'
             app_bin: 'LDB_factory.bin'
             extra_bin: 'storage.bin'
@@ -168,12 +201,16 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .ccache
-          key: ccache-${{ runner.os }}-${{ matrix.target }}-idf-v5.5.5-${{ matrix.change_key }}-${{ hashFiles(format('{0}/sdkconfig.defaults', matrix.project_path), format('{0}/dependencies.lock', matrix.project_path), 'bennu/sdkconfig.defaults') }}-${{ github.run_id }}
+          # Revisions of one app share most objects, so a miss falls back to
+          # another revision's cache before an older one.
+          key: ccache-${{ runner.os }}-${{ matrix.target }}-idf-v5.5.5-${{ matrix.change_key }}-${{ hashFiles(format('{0}/sdkconfig.defaults', matrix.project_path), format('{0}/dependencies.lock', matrix.project_path), 'bennu/sdkconfig.defaults') }}-${{ matrix.hw_rev || 'any' }}-${{ github.run_id }}
           restore-keys: |
+            ccache-${{ runner.os }}-${{ matrix.target }}-idf-v5.5.5-${{ matrix.change_key }}-${{ hashFiles(format('{0}/sdkconfig.defaults', matrix.project_path), format('{0}/dependencies.lock', matrix.project_path), 'bennu/sdkconfig.defaults') }}-${{ matrix.hw_rev || 'any' }}-
             ccache-${{ runner.os }}-${{ matrix.target }}-idf-v5.5.5-${{ matrix.change_key }}-${{ hashFiles(format('{0}/sdkconfig.defaults', matrix.project_path), format('{0}/dependencies.lock', matrix.project_path), 'bennu/sdkconfig.defaults') }}-
             ccache-${{ runner.os }}-${{ matrix.target }}-idf-v5.5.5-${{ matrix.change_key }}-
 
       # Component manager download cache (registry archives and git mirrors).
+      # Shared by every revision of an app: the dependencies are the same.
       - name: Cache Managed Components
         if: steps.check.outputs.run_build == 'true'
         uses: actions/cache@v6
@@ -197,7 +234,7 @@ jobs:
           extra_docker_args: ${{ env.IDF_DOCKER_ARGS }} -e VX_GEAR_ESTIMATOR_TOKEN
           command: >-
             git config --global url."https://x-access-token:${VX_GEAR_ESTIMATOR_TOKEN}@github.com/martinroger/vx-gear-estimator".insteadOf "https://github.com/martinroger/vx-gear-estimator" &&
-            idf.py build &&
+            idf.py ${{ matrix.hw_rev && format('-DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.{0}"', matrix.hw_rev) || '' }} build &&
             (ccache -s || true)
 
       - name: Collect Data and Rename
@@ -205,6 +242,10 @@ jobs:
         run: |
           mkdir -p export_bins summary_data
           PREFIX=$(echo "$(basename "${{ matrix.project_path }}")" | tr ' ' '_')
+          # Interface board images carry their hardware revision, e.g. interface_board_v04_app.bin
+          if [ -n "${{ matrix.hw_rev }}" ]; then
+            PREFIX="${PREFIX}_${{ matrix.hw_rev }}"
+          fi
           VERSION=$(git describe --tags --always --dirty || echo "unknown")
           
           APP_DEST="export_bins/${PREFIX}_app.bin"
@@ -242,6 +283,10 @@ jobs:
         run: |
           BENNU_NAME="${{ matrix.bennu_target }}_bennu.bin"
           PREFIX=$(echo "$(basename "${{ matrix.project_path }}")" | tr ' ' '_')
+          if [ -n "${{ matrix.hw_rev }}" ]; then
+            BENNU_NAME="${{ matrix.bennu_target }}_${{ matrix.hw_rev }}_bennu.bin"
+            PREFIX="${PREFIX}_${{ matrix.hw_rev }}"
+          fi
           VERSION=$(git describe --tags --always --dirty || echo "unknown")
 
           BENNU_DEST="export_bins/${BENNU_NAME}"
