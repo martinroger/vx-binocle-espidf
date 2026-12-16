@@ -682,6 +682,20 @@
                     </table>
                 </div>
             </div>
+            <div class="card" id="fram_card">
+                <h3>FRAM (v0.4 boards)</h3>
+                <button type="button" onclick="refreshFram()">Read FRAM</button>
+                <span id="fram_status" class="notice" style="padding:0.4rem 0.8rem; margin:0;"></span>
+                <div id="fram_body" style="display:none;">
+                    <table>
+                        <thead><tr><th>Slot</th><th>Address</th><th>State</th><th>Seq</th><th>Odometer</th><th>Trip</th><th>Pending pulses</th></tr></thead>
+                        <tbody id="fram_slots"></tbody>
+                    </table>
+                    <div id="fram_map" style="display:grid; grid-template-columns:repeat(64,1fr); gap:1px; margin:0.5rem 0;"></div>
+                    <small>One cell per byte (2048). <span style="background:#1e88e5;color:#fff;padding:0 4px;">slot A</span> <span style="background:#43a047;color:#fff;padding:0 4px;">slot B</span>, darker when current; <span style="background:#9e9e9e;color:#fff;padding:0 4px;">other non-zero byte</span>, light when zero. Hover a cell for its address and value.</small>
+                    <details><summary>Hex dump</summary><pre id="fram_hex" style="font-size:0.75rem;"></pre></details>
+                </div>
+            </div>
         </section>
     </main>
 
@@ -1351,8 +1365,41 @@
                 });
         }
 
+        function refreshFram() {
+            const st = document.getElementById('fram_status');
+            const body = document.getElementById('fram_body');
+            st.textContent = ' Reading...';
+            fetch('/api/fram').then(r => {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            }).then(j => {
+                if (!j.supported) { st.textContent = ' This hardware revision has no FRAM.'; body.style.display = 'none'; return; }
+                if (!j.present) { st.textContent = ' FRAM not detected on the I2C bus (0x50).'; body.style.display = 'none'; return; }
+                st.textContent = j.active < 0 ? ' No valid odometer record (blank FRAM).' : ' Current record: slot ' + 'AB'[j.active] + '.';
+                document.getElementById('fram_slots').innerHTML = j.slots.map((s, i) =>
+                    `<tr><td>${'AB'[i]}${i === j.active ? ' (current)' : ''}</td><td><code>0x${s.addr.toString(16).padStart(3, '0')}</code></td>` +
+                    `<td>${s.valid ? 'valid' : 'empty / bad CRC'}</td><td>${s.valid ? s.seq : '-'}</td>` +
+                    `<td>${s.valid ? (s.odometer_m / 1000).toFixed(1) + ' km' : '-'}</td><td>${s.valid ? (s.trip_m / 1000).toFixed(1) + ' km' : '-'}</td>` +
+                    `<td>${s.valid ? s.pending_pulses : '-'}</td></tr>`).join('');
+                const bytes = j.hex.match(/../g).map(h => parseInt(h, 16));
+                const cells = [];
+                let dump = '';
+                bytes.forEach((b, a) => {
+                    const slot = j.slots.findIndex(s => a >= s.addr && a < s.addr + 32);
+                    let c = b ? '#9e9e9e' : '#eeeeee';
+                    if (slot >= 0) c = slot === 0 ? (slot === j.active ? '#0d47a1' : '#64b5f6') : (slot === j.active ? '#1b5e20' : '#81c784');
+                    cells.push(`<div title="0x${a.toString(16).padStart(3, '0')}: 0x${b.toString(16).padStart(2, '0')}" style="background:${c};height:8px;"></div>`);
+                    if (a % 16 === 0) dump += (a ? '\n' : '') + a.toString(16).padStart(3, '0') + ':';
+                    dump += ' ' + b.toString(16).padStart(2, '0');
+                });
+                document.getElementById('fram_map').innerHTML = cells.join('');
+                document.getElementById('fram_hex').textContent = dump;
+                body.style.display = '';
+            }).catch(err => { st.textContent = ' Error: ' + err.message; });
+        }
+
         function wipeNvsStorage() {
-            if (!confirm('⚠️ Are you sure you want to completely erase ALL NVS storage partitions?\n\nThis will reset all calibration parameters, odometer data, and saved settings!')) {
+            if (!confirm('⚠️ Are you sure you want to completely erase ALL NVS storage partitions?\n\nThis will reset all calibration parameters, odometer data (including the FRAM record on v0.4 boards), and saved settings!')) {
                 return;
             }
             const logOutput = document.getElementById('nvs_wipe_result');
@@ -1365,6 +1412,7 @@
                 .then(res => {
                     logOutput.textContent = `✅ ${res.message || 'NVS wiped successfully.'}`;
                     refreshNvsContent();
+                    refreshFram();
                     refreshCalVariables();
                     refreshOdometer();
                 })

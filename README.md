@@ -169,6 +169,16 @@ The interface board revision is a Kconfig choice in `common/hw_revision` (menuco
 
 C++ code reads the choice through `vx::hw` in `hw_revision.hpp` (`REVISION`, `REVISION_NAME`, `HAS_FRAM`, `isAtLeast()`). Both apps log the revision at boot, and the ITF factory app shows it next to its version.
 
+#### FRAM odometer (v0.4)
+
+`common/fram` holds the FM24CL16B driver (on `esp-idf-lib/i2cdev`, sharing the bus with the ADS1115 and TCA9555) and the odometer record. On a v0.4 image:
+
+- Odometer, trip and the speed pulses not yet added to the odometer are written to the FRAM every odometer cycle (250 ms) when they change. Two 32-byte slots at 0x000 and 0x020 alternate, each with a sequence number and a CRC-32, so a write cut by key-off falls back to the previous slot.
+- NVS (`nvs_odo`) becomes the backup, written once per km and on trip reset, instead of every 100 m.
+- At boot the FRAM record is used unless NVS is ahead of it (blank, replaced or stale FRAM), in which case the FRAM is reseeded from NVS.
+- A missing or failing FRAM puts the board in degraded mode (no rollback) and the odometer goes back to NVS every 100 m.
+- The ITF factory app reads the same record: the NVS tab shows both slots and a byte map of the FRAM (`GET /api/fram`), odometer and trip edits write NVS and FRAM, and the NVS wipe also erases the FRAM record.
+
 CI builds the interface board and the ITF factory app once per revision. The release assets carry the revision in their names, for example `interface_board_v04_app.bin`, `ITF_factory_app_v04_storage.bin` and `ITF_v04_bennu.bin`. Flash the image that matches the board.
 
 ### CMake presets (interface board)
@@ -196,6 +206,7 @@ The display apps' `CMakeLists.txt` make `idf.py flash` write the app to `ota_0` 
 ```bash
 g++ -std=c++17 -Wall -Wextra -Werror -I common common/test/r39_compliance_test.cpp -o /tmp/r39_test && /tmp/r39_test
 g++ -std=c++17 -Wall -Wextra -Werror -I common -I common/test/stubs common/test/nvs_settings_test.cpp -o /tmp/nvs_test && /tmp/nvs_test
+g++ -std=c++17 -Wall -Wextra -Werror -I common/fram/include common/test/fram_odo_test.cpp -o /tmp/fram_test && /tmp/fram_test
 ```
 
 > [!TIP]

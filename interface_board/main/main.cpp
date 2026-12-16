@@ -50,6 +50,7 @@ static void onTripResetTimer(TimerHandle_t xTimer)
             itfBoard.smState = BINOCAN_ITF_BOARD_ST_ITF_SM_ST_DEGRADED_CHOICE;
             ESP_LOGW(__func__, "Entering degraded mode at line %lu", __LINE__);
         }
+        odoFramPersist(); // v0.4: the FRAM record must not bring the old trip back at the next boot
     }
 
     // Re-enable GPIO interrupt so future presses are detected
@@ -589,6 +590,11 @@ extern "C" void app_main(void)
         itfBoard.adcOk = false;
         attemptRollback();
     }
+#if CONFIG_HW_HAS_FRAM
+    // v0.4: the FRAM shares the I2C bus. Must run before initTwaiOps() starts the odometer task.
+    // A missing FRAM is reported as degraded after the image is validated, never as a rollback.
+    odoFramBoot();
+#endif
     if (initialize_ADC_processor() != ESP_OK) // ADC processor
     {
         ESP_LOGE(TAG, "Could not start ADC processor");
@@ -675,6 +681,12 @@ extern "C" void app_main(void)
     }
     else
         ESP_LOGW(__func__, "Exit startup in degraded mode.");
+    if (odoFramStartupDone())
+    {
+        // Degraded without rollback: a missing FRAM is a board fault, not a bad image.
+        itfBoard.smState = BINOCAN_ITF_BOARD_ST_ITF_SM_ST_DEGRADED_CHOICE;
+        ESP_LOGW(__func__, "FRAM missing or failing: degraded mode, odometer on NVS every 100 m.");
+    }
 
 #ifdef CONFIG_ENABLE_RUNTIME_STATS_OUTPUT
     xTaskCreate(printSystemStats, "RUNSTATS", 4096, NULL, 1, &print_runtime_stats_Hdl);

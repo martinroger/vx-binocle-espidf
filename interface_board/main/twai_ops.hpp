@@ -26,6 +26,7 @@
 #include "adc_processor.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "odo_fram.hpp"
 
 #pragma region FreeRTOS tasks for CAN packaging
 // FreeRTOS handles
@@ -553,7 +554,9 @@ inline void packItfOdometer(void *pvParameters)
     while (true)
     {
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BINOCAN_ITF_ODOMETER_CYCLE_TIME_MS));
-        // Check if number of pulses exceed 100m, if yes update trip_m and odometer_m to their new values, and propagate to NVS and CAN, if not just repeat values over CAN and do nothing on NVS side
+        // Once the pulses exceed 100 m, add them to trip_m and odometer_m. Otherwise just repeat the values over CAN.
+        // Persistence: with a working FRAM (v0.4), odoFramPersist() saves every change and NVS every km; without
+        // one, NVS is written on each 100 m step.
         pulse_m = COEFF_PULSES_TO_METER * pwmCapSpeed.pulse_counter;
 
         if (pulse_m >= 100.0)
@@ -561,19 +564,23 @@ inline void packItfOdometer(void *pvParameters)
             pwmCapSpeed.pulse_counter = 0;
             odometer_m += lround(pulse_m);
             trip_m += lround(pulse_m);
-            if (odometer_set(odometer_m) != ESP_OK)
+            if (!odoFramActive())
             {
-                ESP_LOGW(__func__, "Could not set odometer_m in NVS");
-                itfBoard.smState = BINOCAN_ITF_BOARD_ST_ITF_SM_ST_DEGRADED_CHOICE;
-                ESP_LOGW(__func__, "Entering degraded mode at line %lu", __LINE__);
-            }
-            if (trip_set(trip_m) != ESP_OK)
-            {
-                ESP_LOGW(__func__, "Could not set trip_m in NVS");
-                itfBoard.smState = BINOCAN_ITF_BOARD_ST_ITF_SM_ST_DEGRADED_CHOICE;
-                ESP_LOGW(__func__, "Entering degraded mode at line %lu", __LINE__);
+                if (odometer_set(odometer_m) != ESP_OK)
+                {
+                    ESP_LOGW(__func__, "Could not set odometer_m in NVS");
+                    itfBoard.smState = BINOCAN_ITF_BOARD_ST_ITF_SM_ST_DEGRADED_CHOICE;
+                    ESP_LOGW(__func__, "Entering degraded mode at line %lu", __LINE__);
+                }
+                if (trip_set(trip_m) != ESP_OK)
+                {
+                    ESP_LOGW(__func__, "Could not set trip_m in NVS");
+                    itfBoard.smState = BINOCAN_ITF_BOARD_ST_ITF_SM_ST_DEGRADED_CHOICE;
+                    ESP_LOGW(__func__, "Entering degraded mode at line %lu", __LINE__);
+                }
             }
         }
+        odoFramPersist();
         binocan_itf_odometer.itf_odometer_km = binocan_itf_odometer_itf_odometer_km_encode((float)(odometer_m / 1000));
         binocan_itf_odometer.itf_odo_rem_m = binocan_itf_odometer_itf_odo_rem_m_encode((float)(odometer_m % 1000));
         binocan_itf_odometer.itf_trip_km = binocan_itf_odometer_itf_trip_km_encode((float)(trip_m / 1000));
