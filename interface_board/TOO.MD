@@ -116,6 +116,80 @@ The TWAI daemon broadcasts frames via zero-copy direct transmission. IDs and cyc
 All namespaces and keys are declared in [`common/nvs_keys.hpp`](../common/nvs_keys.hpp); the full table with types and defaults is in the [ITF factory app TOO](../factory%20apps/ITF%20factory%20app/TOO.MD#2-nvs-calibration-schema--provisioning-flow).
 
 - **Default `nvs` partition**: `vx_fuel` (`learn_en`, `full_ohm`, `low_pct`), `vx_coolant` (`hot_degc`), `vx_r39` (`en`, `a_bp`, `b_ckph`) and `vx_gear` (gear estimator blob, owned by `vx-gear-estimator`). `loadCalibration()` reads them at boot with `vx::nvs::loadOrInit()`, which writes the default of a missing key (and of an out-of-range R39 key). A failure there calls `attemptRollback()`.
-- **`nvs_odo` partition**: namespace `storage`, keys `odometer_m` and `trip_m`. These names are frozen. On v0.4 boards they are the 1 km backup of the FRAM record (`common/fram`, see the README).
+- **`nvs_odo` partition**: namespace `storage`, keys `odometer_m` and `trip_m`. These names are frozen. On v0.4 boards they are the 1 km backup of the FRAM record, see section 5.
 - **Legacy names**: before the `vx_*` layout the settings sat in namespace `storage` of the default partition. `vx::nvs::migrateLegacyKeys()` runs before `loadCalibration()` and copies each old value to its new name when the new name is empty. Old entries are left in place for older images.
 - **Boot slot**: holding the button and full-beam inputs low for 1 s at power-up (escape sequence) records the running slot in `vx_sys`/`boot_slot` (and in the legacy `storage`/`lastPart` for older factory apps) with `vx::nvs::recordBootSlot()`, so the factory app knows which slot to return to.
+
+---
+
+## 5. Boot Sequence
+
+`app_main()` runs the steps below in order. Two kinds of failure are handled differently:
+
+- **Image faults** call `attemptRollback()`: the state goes to degraded and, when rollback is possible, the image is marked invalid so the bootloader returns to the previous one on the next reboot.
+- **Board faults** that a new image cannot fix (a missing ADC or expander after the first boot, a missing FRAM) leave the board degraded but let the image be validated.
+
+```mermaid
+flowchart TD
+    S([Power on]) --> OTA["OTA pre-checks: rollback possible?<br/>first boot after OTA?"]
+    OTA --> META["Parse app metadata"]
+    META --> ESC{"Button + full beams<br/>held low for 1 s?"}
+    ESC -- yes --> SLOT["Record boot slot in vx_sys,<br/>boot the factory app, restart"]
+    ESC -- no --> PWR["5V rails, fuel caliber pin"]
+    PWR --> CAN["initCAN()"]
+    CAN --> ODO["nvs_odo: read odometer_m, trip_m<br/>(write 0 when missing)"]
+    ODO --> CAL["Default nvs: migrate legacy keys,<br/>loadCalibration()"]
+    CAL --> CAP["MCPWM capture channels<br/>(coolant, RPM, speed)"]
+    CAP --> I2C["i2cdev_init()"]
+    I2C --> FRAM{{"v0.4 only: odoFramBoot()<br/>FRAM vs NVS odometer"}}
+    FRAM --> ADC["ADS1115 processor,<br/>TCA9555 processor"]
+    ADC --> TW["initTwaiOps():<br/>CAN packaging tasks, odometer task"]
+    TW --> MC["initMcpwmProcessor()<br/>(gear estimator)"]
+    MC --> BTN["Trip reset timer and button ISR"]
+    BTN --> D{"smState degraded?"}
+    D -- no --> OK["smState = OK<br/>first boot: mark image valid"]
+    D -- yes --> KEEP["Stay degraded, image not validated<br/>(rollback on next reboot if scheduled)"]
+    OK --> FF{"FRAM fault?<br/>odoFramStartupDone()"}
+    KEEP --> FF
+    FF -- yes --> DG["smState = DEGRADED<br/>(no rollback)"]
+    FF -- no --> W["Wait for both displays,<br/>send the welcome animation"]
+    DG --> W
+```
+
+| Step | On failure |
+| :--- | :--- |
+| App metadata, 5V rails, fuel caliber pin, CAN, NVS (`nvs_odo` and default), MCPWM capture, `i2cdev_init()`, TWAI tasks, MCPWM processor, button ISR | `attemptRollback()` |
+| ADS1115 or TCA9555 processor | `adcOk` / `expanderOk` false; `attemptRollback()` only on the first boot after an OTA |
+| FRAM (v0.4) | Degraded after validation, never a rollback; odometer on NVS every 100 m |
+
+## 6. Odometer Persistence
+
+Distance comes from the speed pulse counter. Every `ITF_odometer` cycle (250 ms) `packItfOdometer()` converts it to metres and, from 100 m, adds it to `odometer_m` and `trip_m`.
+
+| | v0.3 and older, or v0.4 without a working FRAM | v0.4 with a working FRAM |
+| :--- | :--- | :--- |
+| Primary store | `nvs_odo`, written on every 100 m step | FRAM record, written every cycle when odometer, trip or pending pulses changed |
+| Backup | none | `nvs_odo`, written when a new km starts and on trip reset |
+| Lost at key-off | up to 100 m, plus the pulses below 100 m | at most one 250 ms cycle; pending pulses are restored at boot |
+| NVS entries per km | 20 | 2 |
+
+```mermaid
+sequenceDiagram
+    participant ISR as Speed capture ISR
+    participant T as packItfOdometer (250 ms)
+    participant F as FRAM (2 slots)
+    participant N as NVS nvs_odo
+    participant C as CAN ITF_odometer
+    ISR->>T: pulse_counter++
+    T->>T: pulses >= 100 m? add to odometer_m, trip_m
+    alt FRAM active
+        T->>F: save {odometer, trip, pending pulses} if changed
+        T->>N: odometer_m, trip_m when a new km starts
+    else no FRAM
+        T->>N: odometer_m, trip_m on each 100 m step
+    end
+    T->>C: odometer km + m, trip km + m
+```
+
+The record format, slot rotation, boot merge and failure modes are described in the [FRAM TOO](../common/fram/TOO.MD).
+

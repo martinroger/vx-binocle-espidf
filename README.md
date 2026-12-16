@@ -179,6 +179,8 @@ C++ code reads the choice through `vx::hw` in `hw_revision.hpp` (`REVISION`, `RE
 - A missing or failing FRAM puts the board in degraded mode (no rollback) and the odometer goes back to NVS every 100 m.
 - The ITF factory app reads the same record: the NVS tab shows both slots and a byte map of the FRAM (`GET /api/fram`), odometer and trip edits write NVS and FRAM, and the NVS wipe also erases the FRAM record.
 
+Details, diagrams and the API: [`common/fram/TOO.MD`](common/fram/TOO.MD). The interface board boot sequence, including where the FRAM step sits and why it never causes a rollback, is in [`interface_board/TOO.MD`](interface_board/TOO.MD#5-boot-sequence).
+
 CI builds the interface board and the ITF factory app once per revision. The release assets carry the revision in their names, for example `interface_board_v04_app.bin`, `ITF_factory_app_v04_storage.bin` and `ITF_v04_bennu.bin`. Flash the image that matches the board.
 
 ### CMake presets (interface board)
