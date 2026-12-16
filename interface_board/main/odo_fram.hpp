@@ -8,7 +8,9 @@
  * Without a FRAM (v0.3 and older images, or a v0.4 board whose FRAM is missing or failing), the odometer task keeps
  * the NVS write every 100 m.
  *
- * A missing or failing FRAM puts the board in degraded mode but never triggers a rollback.
+ * A missing or failing FRAM follows the same rule as the other I2C peripherals: no immediate rollback, the board steps
+ * to degraded. app_main's usual end-of-boot check then applies: on the first boot after an OTA a degraded board does not
+ * validate the image, so it is rolled back on the next reboot.
  */
 
 #pragma once
@@ -33,21 +35,21 @@ namespace odo_fram
     inline SemaphoreHandle_t lock = nullptr;
     /** FRAM present and holding the current record: NVS drops to the 1 km cadence. */
     inline bool active = false;
-    /** FRAM missing or a write failed: reported as degraded on CAN. */
-    inline bool fault = false;
     inline vx::fram::OdoRecord lastSaved;
     /** Odometer km last written to NVS. */
     inline uint32_t lastNvsKm = 0;
-    /** Set once app_main has validated the image; before that a fault must not touch smState (it would block it). */
-    inline bool startupDone = false;
 
-    /** Disable the FRAM path and catch NVS up so the 100 m fallback starts from current values. */
-    inline void fallBackToNvs()
+    /** FRAM unusable: step to degraded (no immediate rollback) and keep the odometer on NVS every 100 m. */
+    inline void degrade()
     {
         active = false;
-        fault = true;
-        if (startupDone) // during startup, app_main reports the fault after validating the image
-            itfBoard.smState = BINOCAN_ITF_BOARD_ST_ITF_SM_ST_DEGRADED_CHOICE;
+        itfBoard.smState = BINOCAN_ITF_BOARD_ST_ITF_SM_ST_DEGRADED_CHOICE;
+    }
+
+    /** Disable the FRAM path at runtime and catch NVS up so the 100 m fallback starts from current values. */
+    inline void fallBackToNvs()
+    {
+        degrade();
         odometer_set(odometer_m);
         trip_set(trip_m);
     }
@@ -59,20 +61,11 @@ inline bool odoFramActive()
     return odo_fram::active;
 }
 
-/**
- * Called by app_main once the image is validated (or startup ended degraded).
- * @return true when the FRAM is missing or failed since boot, so the caller reports degraded mode.
- */
-inline bool odoFramStartupDone()
-{
-    odo_fram::startupDone = true;
-    return odo_fram::fault;
-}
 
 /**
  * Bring up the FRAM after i2cdev_init() and after odometer_m / trip_m were read from NVS. Picks FRAM or NVS
  * (fram_odo_record.hpp, chooseAtBoot), restores the pending pulses and reseeds the FRAM when NVS won.
- * @return ESP_OK when the FRAM is in use, an error otherwise (the caller continues on NVS, degraded, no rollback).
+ * @return ESP_OK when the FRAM is in use. Otherwise the board is degraded (no immediate rollback) and stays on NVS.
  */
 inline esp_err_t odoFramBoot()
 {
@@ -89,8 +82,8 @@ inline esp_err_t odoFramBoot()
         err = slots.scan(scan);
     if (err != ESP_OK)
     {
-        ESP_LOGE(LOG_TAG, "FRAM not usable (%s), odometer stays on NVS every 100 m", esp_err_to_name(err));
-        fault = true;
+        ESP_LOGE(LOG_TAG, "FRAM not usable (%s), degraded, odometer stays on NVS every 100 m", esp_err_to_name(err));
+        degrade();
         return err;
     }
 
@@ -110,8 +103,8 @@ inline esp_err_t odoFramBoot()
         err = slots.save(lastSaved);
         if (err != ESP_OK)
         {
-            ESP_LOGE(LOG_TAG, "Could not seed the FRAM (%s), odometer stays on NVS every 100 m", esp_err_to_name(err));
-            fault = true;
+            ESP_LOGE(LOG_TAG, "Could not seed the FRAM (%s), degraded, odometer stays on NVS every 100 m", esp_err_to_name(err));
+            degrade();
             return err;
         }
         ESP_LOGI(LOG_TAG, "FRAM seeded from NVS");
@@ -157,7 +150,6 @@ inline void odoFramPersist()
 #else // no FRAM on this revision: the odometer task keeps the NVS write every 100 m
 
 inline bool odoFramActive() { return false; }
-inline bool odoFramStartupDone() { return false; }
 inline void odoFramPersist() {}
 
 #endif

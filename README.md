@@ -176,10 +176,10 @@ C++ code reads the choice through `vx::hw` in `hw_revision.hpp` (`REVISION`, `RE
 - Odometer, trip and the speed pulses not yet added to the odometer are written to the FRAM every odometer cycle (250 ms) when they change. Two 32-byte slots at 0x000 and 0x020 alternate, each with a sequence number and a CRC-32, so a write cut by key-off falls back to the previous slot.
 - NVS (`nvs_odo`) becomes the backup, written once per km and on trip reset, instead of every 100 m.
 - At boot the FRAM record is used unless NVS is ahead of it (blank, replaced or stale FRAM), in which case the FRAM is reseeded from NVS.
-- A missing or failing FRAM puts the board in degraded mode (no rollback) and the odometer goes back to NVS every 100 m.
+- A missing or failing FRAM steps the board to degraded (no immediate rollback, same rule as the ADC and expander) and the odometer goes back to NVS every 100 m. The usual end-of-boot check applies: a degraded board does not validate a fresh OTA image.
 - The ITF factory app reads the same record: the NVS tab shows both slots and a byte map of the FRAM (`GET /api/fram`), odometer and trip edits write NVS and FRAM, and the NVS wipe also erases the FRAM record.
 
-Details, diagrams and the API: [`common/fram/TOO.MD`](common/fram/TOO.MD). The interface board boot sequence, including where the FRAM step sits and why it never causes a rollback, is in [`interface_board/TOO.MD`](interface_board/TOO.MD#5-boot-sequence).
+Details, diagrams and the API: [`common/fram/TOO.MD`](common/fram/TOO.MD). The interface board boot sequence, including where the FRAM step sits and how degraded states affect image validation, is in [`interface_board/TOO.MD`](interface_board/TOO.MD#5-boot-sequence).
 
 CI builds the interface board and the ITF factory app once per revision. The release assets carry the revision in their names, for example `interface_board_v04_app.bin`, `ITF_factory_app_v04_storage.bin` and `ITF_v04_bennu.bin`. Flash the image that matches the board.
 

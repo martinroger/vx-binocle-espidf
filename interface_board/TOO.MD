@@ -124,10 +124,12 @@ All namespaces and keys are declared in [`common/nvs_keys.hpp`](../common/nvs_ke
 
 ## 5. Boot Sequence
 
-`app_main()` runs the steps below in order. Two kinds of failure are handled differently:
+`app_main()` runs the steps below in order. A failing step does one of two things:
 
-- **Image faults** call `attemptRollback()`: the state goes to degraded and, when rollback is possible, the image is marked invalid so the bootloader returns to the previous one on the next reboot.
-- **Board faults** that a new image cannot fix (a missing ADC or expander after the first boot, a missing FRAM) leave the board degraded but let the image be validated.
+- **`attemptRollback()`**: sets `smState` to degraded and, when rollback is possible, marks the image invalid at once (`esp_ota_mark_app_invalid_rollback()`), so the next reboot returns to the previous image.
+- **Step to degraded**: sets `smState` to degraded and carries on, with no immediate rollback. The ADS1115 and TCA9555 processors (after the first boot) and the FRAM do this.
+
+Either way, the single check at the end of the boot decides validation: the image is marked valid on the first boot after an OTA **only when the state is not degraded**. A degraded fresh image stays pending-verify, and the bootloader rolls it back on the next reboot. Outside the first boot after an OTA, degraded only reports the fault.
 
 ```mermaid
 flowchart TD
@@ -141,26 +143,23 @@ flowchart TD
     ODO --> CAL["Default nvs: migrate legacy keys,<br/>loadCalibration()"]
     CAL --> CAP["MCPWM capture channels<br/>(coolant, RPM, speed)"]
     CAP --> I2C["i2cdev_init()"]
-    I2C --> FRAM{{"v0.4 only: odoFramBoot()<br/>FRAM vs NVS odometer"}}
+    I2C --> FRAM{{"v0.4 only: odoFramBoot()<br/>FRAM vs NVS odometer<br/>failure: step to degraded"}}
     FRAM --> ADC["ADS1115 processor,<br/>TCA9555 processor"]
     ADC --> TW["initTwaiOps():<br/>CAN packaging tasks, odometer task"]
     TW --> MC["initMcpwmProcessor()<br/>(gear estimator)"]
     MC --> BTN["Trip reset timer and button ISR"]
     BTN --> D{"smState degraded?"}
-    D -- no --> OK["smState = OK<br/>first boot: mark image valid"]
-    D -- yes --> KEEP["Stay degraded, image not validated<br/>(rollback on next reboot if scheduled)"]
-    OK --> FF{"FRAM fault?<br/>odoFramStartupDone()"}
-    KEEP --> FF
-    FF -- yes --> DG["smState = DEGRADED<br/>(no rollback)"]
-    FF -- no --> W["Wait for both displays,<br/>send the welcome animation"]
-    DG --> W
+    D -- no --> OK["smState = OK<br/>first boot after OTA: mark image valid"]
+    D -- yes --> KEEP["Stay degraded, image not validated:<br/>a fresh OTA image rolls back on the next reboot"]
+    OK --> W["Wait for both displays,<br/>send the welcome animation"]
+    KEEP --> W
 ```
 
 | Step | On failure |
 | :--- | :--- |
 | App metadata, 5V rails, fuel caliber pin, CAN, NVS (`nvs_odo` and default), MCPWM capture, `i2cdev_init()`, TWAI tasks, MCPWM processor, button ISR | `attemptRollback()` |
 | ADS1115 or TCA9555 processor | `adcOk` / `expanderOk` false; `attemptRollback()` only on the first boot after an OTA |
-| FRAM (v0.4) | Degraded after validation, never a rollback; odometer on NVS every 100 m |
+| FRAM (v0.4): no answer, read error, seed write fails | Step to degraded (no immediate rollback); odometer on NVS every 100 m. The end-of-boot check then leaves a fresh OTA image unvalidated |
 
 ## 6. Odometer Persistence
 

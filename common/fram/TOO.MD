@@ -131,7 +131,7 @@ flowchart TD
     N --> I2C["i2cdev_init()"]
     I2C --> FB{{"odoFramBoot()<br/>v0.4 images only"}}
     FB --> P{"FM24CL16B answers<br/>on 0x50?"}
-    P -- no --> F1["fault = true<br/>odometer stays on NVS values"]
+    P -- no --> F1["smState = DEGRADED (no immediate rollback)<br/>odometer stays on NVS values"]
     P -- yes --> SC["scan() both slots"]
     SC -- bus error --> F1
     SC --> CH{"chooseAtBoot()"}
@@ -143,16 +143,14 @@ flowchart TD
     UF --> ACT["active = true<br/>NVS backup every km"]
     ACT --> REST["ADC, expander, initTwaiOps()<br/>(odometer task starts), MCPWM, button"]
     F1 --> REST
-    REST --> V{"Any other startup error?"}
-    V -- no --> VAL["Mark image valid (first boot after OTA)<br/>smState = OK"]
-    V -- yes --> RB["Degraded, image left pending:<br/>rollback on next reboot"]
-    VAL --> FF{"odoFramStartupDone():<br/>FRAM fault?"}
-    FF -- yes --> DG["smState = DEGRADED<br/>no rollback"]
-    FF -- no --> RUN([Running])
-    DG --> RUN
+    REST --> V{"smState degraded<br/>(FRAM or any other step)?"}
+    V -- no --> VAL["smState = OK<br/>first boot after OTA: mark image valid"]
+    V -- yes --> RB["Stay degraded, image not validated:<br/>a fresh OTA image rolls back on the next reboot"]
+    VAL --> RUN([Running])
+    RB --> RUN
 ```
 
-The key point: a FRAM fault is reported **after** the image is validated, so a missing or broken FRAM never makes a good image roll back. It is a board fault, not a firmware fault.
+The FRAM follows the same rule as the other I2C peripherals: a failure steps to degraded without calling `attemptRollback()`, and the existing end-of-boot check decides validation. On the first boot after an OTA, a degraded board (FRAM included) leaves the image unvalidated, so it rolls back on the next reboot. On later boots, degraded only reports the fault while the odometer keeps running on NVS.
 
 ### 4.2 Boot merge rule
 
@@ -184,6 +182,10 @@ Each `ITF_odometer` cycle (250 ms) in `packItfOdometer()`:
 
 Standing still writes nothing. Trip reset (button held 500 ms) writes `trip_m = 0` to NVS at once and calls `odoFramPersist()`, so the old trip cannot come back from the FRAM.
 
+**Who writes, and when.** There is no FRAM task or timer of its own. The writes ride on the existing `ITF_ODO` task (`packItfOdometer()`, priority 3, pinned to `CONFIG_CAN_CORE_AFFINITY`), which blocks in `ulTaskNotifyTake()` with a 250 ms timeout (`BINOCAN_ITF_ODOMETER_CYCLE_TIME_MS`). Nothing notifies it, so it wakes on the timeout: every 250 ms plus its own run time, not a fixed-rate tick. The FRAM save is synchronous inside that loop: one 33-byte I2C write and one 32-byte read-back, about 2 ms at 400 kHz, while i2cdev's port lock keeps the ADS1115 and TCA9555 tasks off the bus. The only other writer is the trip-reset timer callback (FreeRTOS timer service task), so `odoFramPersist()` takes its own mutex (100 ms timeout; a missed save is retried on the next cycle).
+
+**Sequence overrun.** `seq` is a `uint32_t` that increments on each save. At the maximum of 4 saves per second it wraps after 2^32 / 4 s, about 34 years of continuous driving. The wrap is handled anyway: slots are compared with `isAfter(a, b) = (int32_t)(a - b) > 0`, which stays correct across 0xFFFFFFFF to 0 because the two slots are always one step apart (host test `test_sequence_wrap`). The boot merge compares odometer values, not sequence numbers, so a wrap cannot pick an older distance. `erase()` restarts the sequence at 1.
+
 **Write budget.** NVS distance writes drop from 20 entries per km (odometer and trip every 100 m) to 2 per km. The FRAM takes up to 4 writes per second while driving, far below its endurance.
 
 ---
@@ -209,12 +211,12 @@ The NVS tab has an FRAM card: a table with both slots decoded (current slot mark
 | :--- | :--- |
 | Power cut during an FRAM write | Torn slot fails CRC; the other slot is used. At most one 250 ms cycle lost. |
 | Power cut during an NVS write | NVS keeps the previous entry; the FRAM is ahead and wins at boot. |
-| FRAM missing at boot (v0.4 image) | Degraded, no rollback, NVS every 100 m. |
+| FRAM missing at boot (v0.4 image) | Degraded, NVS every 100 m. After a fresh OTA the image is not validated (rollback on next reboot). |
 | FRAM write fails while running | NVS written at once, then NVS every 100 m, degraded. |
 | FRAM blank (new board) or replaced | Seeded from NVS at the first boot. |
 | `nvs_odo` erased | FRAM wins at boot, NVS rewritten at the next km. |
 | v0.3 image on a v0.4 board | FRAM ignored, NVS every 100 m. |
-| v0.4 image on a v0.3 board | No answer at 0x50: degraded, NVS every 100 m. |
+| v0.4 image on a v0.3 board | No answer at 0x50: degraded, NVS every 100 m; via OTA it rolls back on the next reboot. |
 
 ## 7. Tests
 
