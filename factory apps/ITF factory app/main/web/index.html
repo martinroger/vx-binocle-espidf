@@ -1481,7 +1481,7 @@
                 .then(j => {
                     var el = document.getElementById('info');
                     if (el) {
-                        el.innerText = ((j.project_name || 'Interface Board') + ' ' + formatVersion(j.version) + (j.date ? ' (' + j.date + ')' : ''));
+                        el.innerText = ((j.project_name || 'Interface Board') + ' ' + formatVersion(j.version) + (j.hw_rev ? ' HW ' + j.hw_rev : '') + (j.date ? ' (' + j.date + ')' : ''));
                     }
                 })
                 .catch(err => {

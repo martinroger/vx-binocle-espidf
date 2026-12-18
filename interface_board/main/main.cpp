@@ -17,6 +17,7 @@
 
 #include "global_vars.hpp"
 #include "twai_ops.hpp"
+#include "hw_revision.hpp"
 
 #include "mcpwm_processor.hpp"
 
@@ -348,6 +349,8 @@ esp_err_t sendAnimation()
 
 extern "C" void app_main(void)
 {
+    ESP_LOGI(TAG, "Built for interface board hardware %s (FRAM: %s)", vx::hw::REVISION_NAME,
+             vx::hw::HAS_FRAM ? "yes" : "no");
 #pragma region OTA pre-checks
     rollbackPossible = esp_ota_check_rollback_is_possible();
     ESP_LOGI(__func__, "Rollback Possible ? %u", rollbackPossible);

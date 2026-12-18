@@ -66,6 +66,7 @@ T swap_endian(T u)
 #endif
 #include "gear_params_web.hpp"
 #include "r39_web.hpp"
+#include "hw_revision.hpp"
 
 #pragma region Global variables
 // Should be extended to more ?
@@ -808,11 +809,12 @@ static esp_err_t version_get_handler(httpd_req_t *req)
 
 	// Compose a 256 chars buffer with a JSON payload
 	char buf[256];
-	snprintf(buf, sizeof(buf), "{\"project_name\":\"%s\",\"version\":\"%s\",\"date\":\"%s-%s\"}",
+	snprintf(buf, sizeof(buf), "{\"project_name\":\"%s\",\"version\":\"%s\",\"date\":\"%s-%s\",\"hw_rev\":\"%s\"}",
 			 app_desc ? app_desc->project_name : "",
 			 app_desc ? app_desc->version : "",
 			 app_desc ? app_desc->date : "",
-			 app_desc ? app_desc->time : "");
+			 app_desc ? app_desc->time : "",
+			 vx::hw::REVISION_NAME);
 	// Set response type and send the buffer away to the event listener
 	ESP_LOGI(__func__, "Response to request : %s", buf);
 	httpd_resp_set_type(req, "application/json");
@@ -2633,6 +2635,8 @@ static void start_ap_mode(void)
 
 extern "C" void app_main(void)
 {
+	ESP_LOGI(TAG, "Built for interface board hardware %s (FRAM: %s)", vx::hw::REVISION_NAME,
+			 vx::hw::HAS_FRAM ? "yes" : "no");
 	ESP_LOGI(__func__, "Initialising 5V control");
 	esp_err_t V5_ctrl_err = init_5V_ctrl();
 	if (V5_ctrl_err != ESP_OK)
