@@ -59,15 +59,15 @@ The table below summarizes external component dependencies managed via `idf_comp
 | :--- | :--- | :--- | :--- |
 | `emulator-console` | `espressif/ESP32_IO_Expander` | `1.1.1` | `*` |
 | `emulator-console` | `espressif/esp-lib-utils` | `0.2.3` | `0.2.*` *(transitive)* |
-| `interface_board` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` *(git: martinroger/twai_daemon)* |
-| `interface_board` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` *(git: martinroger/binocan)* |
-| `interface_board` | `vx-gear-estimator` | `0.1.0` (`0d135d9`) | `main` *(git: martinroger/vx-gear-estimator)* |
-| `interface_board` | `esp-idf-lib/ads111x` | `1.1.14` | `^1.1.14` |
-| `interface_board` | `esp-idf-lib/tca95x5` | `1.0.7` | `^1.0.7` |
+| `interface_board` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` |
+| `interface_board` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` |
+| `interface_board` | `vx-gear-estimator` | `0.1.0` (`0d135d9`) | `main` |
+| `interface_board` | `esp-idf-lib/ads111x` | `1.1.14` | `^1.2.2` |
+| `interface_board` | `esp-idf-lib/tca95x5` | `1.0.7` | `^1.0.8` |
 | `interface_board` | `esp-idf-lib/esp_idf_lib_helpers` | `1.4.0` | `*` *(transitive)* |
 | `interface_board` | `esp-idf-lib/i2cdev` | `2.1.2` | `*` *(transitive)* |
-| `left_screen` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` *(git: martinroger/twai_daemon)* |
-| `left_screen` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` *(git: martinroger/binocan)* |
+| `left_screen` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` |
+| `left_screen` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` |
 | `left_screen` | `lvgl/lvgl` | `9.5.0` | `~9.5.0` |
 | `left_screen` | `espressif/esp_io_expander_tca9554` | `2.0.3` | `~2.0.3` *(via common/display_hw)* |
 | `left_screen` | `espressif/esp_lcd_panel_io_additions` | `1.0.1~1` | `~1.0.1` *(via common/display_hw)* |
@@ -86,8 +86,8 @@ The table below summarizes external component dependencies managed via `idf_comp
 | `left_screen` | `espressif/knob` | `1.1.0` | `1.*` *(transitive)* |
 | `left_screen` | `espressif/libpng` | `1.6.58~2` | `1.*` *(transitive)* |
 | `left_screen` | `espressif/zlib` | `1.3.2~1` | `^1.2.13` *(transitive)* |
-| `right_screen` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` *(git: martinroger/twai_daemon)* |
-| `right_screen` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` *(git: martinroger/binocan)* |
+| `right_screen` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` |
+| `right_screen` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` |
 | `right_screen` | `lvgl/lvgl` | `9.5.0` | `~9.5.0` |
 | `right_screen` | `espressif/esp_io_expander_tca9554` | `2.0.3` | `~2.0.3` *(via common/display_hw)* |
 | `right_screen` | `espressif/esp_lcd_panel_io_additions` | `1.0.1~1` | `~1.0.1` *(via common/display_hw)* |
@@ -106,17 +106,17 @@ The table below summarizes external component dependencies managed via `idf_comp
 | `right_screen` | `espressif/knob` | `1.1.0` | `1.*` *(transitive)* |
 | `right_screen` | `espressif/libpng` | `1.6.58~2` | `1.*` *(transitive)* |
 | `right_screen` | `espressif/zlib` | `1.3.2~1` | `^1.2.13` *(transitive)* |
-| `factory apps/ITF factory app` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` *(git: martinroger/twai_daemon)* |
-| `factory apps/ITF factory app` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` *(git: martinroger/binocan)* |
-| `factory apps/ITF factory app` | `vx-gear-estimator` | `0.1.0` (`0d135d9`) | `main` *(git: martinroger/vx-gear-estimator)* |
-| `factory apps/ITF factory app` | `esp-idf-lib/ads111x` | `1.1.14` | `^1.1.14` |
-| `factory apps/ITF factory app` | `esp-idf-lib/tca95x5` | `1.0.7` | `^1.0.7` |
+| `factory apps/ITF factory app` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` |
+| `factory apps/ITF factory app` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` |
+| `factory apps/ITF factory app` | `vx-gear-estimator` | `0.1.0` (`0d135d9`) | `main` |
+| `factory apps/ITF factory app` | `esp-idf-lib/ads111x` | `1.1.14` | `^1.2.2` |
+| `factory apps/ITF factory app` | `esp-idf-lib/tca95x5` | `1.0.7` | `^1.0.8` |
 | `factory apps/ITF factory app` | `esp-idf-lib/esp_idf_lib_helpers` | `1.4.0` | `*` *(transitive)* |
 | `factory apps/ITF factory app` | `esp-idf-lib/i2cdev` | `2.1.2` | `*` *(transitive)* |
 | `factory apps/ITF factory app` | `espressif/mdns` | `1.14.0` | `*` |
-| `factory apps/left display factory app` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` *(git: martinroger/twai_daemon)* |
+| `factory apps/left display factory app` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` |
 | `factory apps/left display factory app` | `espressif/mdns` | `1.14.0` | `*` |
-| `factory apps/right display factory app` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` *(git: martinroger/twai_daemon)* |
+| `factory apps/right display factory app` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` |
 | `factory apps/right display factory app` | `espressif/mdns` | `1.14.0` | `*` |
 
 ---
@@ -139,8 +139,11 @@ For technical specifications, platform constraints, and interaction flows, refer
 This project targets **ESP-IDF v5.5.5** on the **ESP32-S3** architecture (the display stack needs at least v5.5.5, and CI builds with v5.5.5).
 
 ```bash
-# Build all 3 main cluster applications (ITF, Left Display, Right Display)
+# Build all 3 main cluster applications (ITF once per HW revision, Left Display, Right Display)
 python tools/build_main_apps.py --app all
+
+# Build only the v0.4 interface board (--hw takes prev03, v03, v04, a comma list, or all)
+python tools/build_main_apps.py --app itf --hw v04
 
 # Clean previous build & root sdkconfig before building main apps
 python tools/build_main_apps.py --app all --clean
@@ -148,7 +151,7 @@ python tools/build_main_apps.py --app all --clean
 # Export full flashing bundles (bootloader, partition-table, app binary)
 python tools/build_main_apps.py --app itf --flash-bundle --output-dir dist/itf_release
 
-# Generate Bennu Special Delivery Packages (ITF_bennu.bin, LDB_bennu.bin, RDB_bennu.bin)
+# Generate Bennu Special Delivery Packages (ITF_<hw>_bennu.bin per HW revision, LDB_bennu.bin, RDB_bennu.bin)
 python tools/build_deliveries.py --app all
 
 # Check and interactively update project dependencies across all apps
@@ -169,7 +172,19 @@ The interface board revision is a Kconfig choice in `common/hw_revision` (menuco
 
 C++ code reads the choice through `vx::hw` in `hw_revision.hpp` (`REVISION`, `REVISION_NAME`, `HAS_FRAM`, `isAtLeast()`). Both apps log the revision at boot, and the ITF factory app shows it next to its version.
 
-CI builds the interface board and the ITF factory app once per revision. The release assets carry the revision in their names, for example `interface_board_v04_app.bin`, `ITF_factory_app_v04_storage.bin` and `ITF_v04_bennu.bin`. Flash the image that matches the board.
+#### FRAM odometer (v0.4)
+
+`common/fram` holds the FM24CL16B driver (on `esp-idf-lib/i2cdev`, sharing the bus with the ADS1115 and TCA9555) and the odometer record. On a v0.4 image:
+
+- Odometer, trip and the speed pulses not yet added to the odometer are written to the FRAM every odometer cycle (250 ms) when they change. Two 32-byte slots at 0x000 and 0x020 alternate, each with a sequence number and a CRC-32, so a write cut by key-off falls back to the previous slot.
+- NVS (`nvs_odo`) becomes the backup, written once per km and on trip reset, instead of every 100 m.
+- At boot the FRAM record is used unless NVS is ahead of it (blank, replaced or stale FRAM), in which case the FRAM is reseeded from NVS.
+- A missing or failing FRAM steps the board to degraded (no immediate rollback, same rule as the ADC and expander) and the odometer goes back to NVS every 100 m. The usual end-of-boot check applies: a degraded board does not validate a fresh OTA image.
+- The ITF factory app reads the same record: the NVS tab shows both slots and a byte map of the FRAM (`GET /api/fram`), odometer and trip edits write NVS and FRAM, and the NVS wipe also erases the FRAM record.
+
+Details, diagrams and the API: [`common/fram/TOO.MD`](common/fram/TOO.MD). The interface board boot sequence, including where the FRAM step sits and how degraded states affect image validation, is in [`interface_board/TOO.MD`](interface_board/TOO.MD#5-boot-sequence).
+
+CI and the build scripts (`tools/build_main_apps.py`, `tools/build_deliveries.py`, both with `--hw`, default all revisions) build the interface board and the ITF factory app once per revision. The scripts build each revision in `build/<hw>` with its own `sdkconfig` (the same folders as the CMake presets) and name the outputs `interface_board_<hw>.bin` and `ITF_<hw>_bennu.bin`. The release assets carry the revision in their names, for example `interface_board_v04_app.bin`, `ITF_factory_app_v04_storage.bin` and `ITF_v04_bennu.bin`. Flash the image that matches the board.
 
 ### CMake presets (interface board)
 
@@ -196,6 +211,7 @@ The display apps' `CMakeLists.txt` make `idf.py flash` write the app to `ota_0` 
 ```bash
 g++ -std=c++17 -Wall -Wextra -Werror -I common common/test/r39_compliance_test.cpp -o /tmp/r39_test && /tmp/r39_test
 g++ -std=c++17 -Wall -Wextra -Werror -I common -I common/test/stubs common/test/nvs_settings_test.cpp -o /tmp/nvs_test && /tmp/nvs_test
+g++ -std=c++17 -Wall -Wextra -Werror -I common/fram/include common/test/fram_odo_test.cpp -o /tmp/fram_test && /tmp/fram_test
 ```
 
 > [!TIP]

@@ -50,6 +50,7 @@ static void onTripResetTimer(TimerHandle_t xTimer)
             itfBoard.smState = BINOCAN_ITF_BOARD_ST_ITF_SM_ST_DEGRADED_CHOICE;
             ESP_LOGW(__func__, "Entering degraded mode at line %lu", __LINE__);
         }
+        odoFramPersist(); // v0.4: the FRAM record must not bring the old trip back at the next boot
     }
 
     // Re-enable GPIO interrupt so future presses are detected
@@ -589,6 +590,12 @@ extern "C" void app_main(void)
         itfBoard.adcOk = false;
         attemptRollback();
     }
+#if CONFIG_HW_HAS_FRAM
+    // v0.4: the FRAM shares the I2C bus. Must run before initTwaiOps() starts the odometer task.
+    // On failure it steps to degraded (no immediate rollback), like the other I2C peripherals; the end-of-boot
+    // check below then leaves a fresh OTA image unvalidated.
+    odoFramBoot();
+#endif
     if (initialize_ADC_processor() != ESP_OK) // ADC processor
     {
         ESP_LOGE(TAG, "Could not start ADC processor");

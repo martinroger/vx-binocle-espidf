@@ -55,6 +55,7 @@ jobs:
               - 'interface_board/**'
               - 'common/*'
               - 'common/hw_revision/**'
+              - 'common/fram/**'
               - *not_docs
             left_screen:
               - 'left_screen/**'
@@ -71,6 +72,7 @@ jobs:
               - 'interface_board/main/**'
               - 'common/*'
               - 'common/hw_revision/**'
+              - 'common/fram/**'
               - 'bennu/**'
               - *not_docs
             ldb_factory:

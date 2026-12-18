@@ -67,6 +67,7 @@ T swap_endian(T u)
 #include "gear_params_web.hpp"
 #include "r39_web.hpp"
 #include "hw_revision.hpp"
+#include "fram_web.hpp"
 
 #pragma region Global variables
 // Should be extended to more ?
@@ -1048,9 +1049,13 @@ static esp_err_t odometer_get_handler(httpd_req_t *req)
 		trip_m = UINT32_MAX;
 	}
 	nvs_close(h);
+	// v0.4: the interface board runs from the FRAM record unless NVS is ahead, so show that value
+	bool from_fram = false;
+	if (odometer_m != UINT32_MAX && trip_m != UINT32_MAX)
+		fram_merge_odo(odometer_m, trip_m, from_fram);
 	// Preparing the JSON object for response
 	char out[128];
-	snprintf(out, sizeof(out), "{\"odometer_m\":%lu,\"trip_m\":%lu}", odometer_m, trip_m);
+	snprintf(out, sizeof(out), "{\"odometer_m\":%lu,\"trip_m\":%lu,\"source\":\"%s\"}", odometer_m, trip_m, from_fram ? "fram" : "nvs");
 	httpd_resp_set_type(req, "application/json");
 	httpd_resp_sendstr(req, out);
 	return ESP_OK;
@@ -2175,6 +2180,13 @@ static esp_err_t set_trip_odo_post_handler(httpd_req_t *req)
 		httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not load nvs_odo NVS");
 		return ESP_FAIL;
 	}
+	// Current values as the interface board sees them (v0.4: FRAM unless NVS is ahead), so the field that is not
+	// edited keeps its newest value when both stores are rewritten below
+	uint32_t cur_odo = 0, cur_trip = 0;
+	bool from_fram = false;
+	nvs_get_u32(h, vx::nvs::odo::ODOMETER_M, &cur_odo);
+	nvs_get_u32(h, vx::nvs::odo::TRIP_M, &cur_trip);
+	fram_merge_odo(cur_odo, cur_trip, from_fram);
 	// Prepare pointers to substrings
 	const char *new_trip_ptr = strstr(req->uri, "new_trip=");
 	const char *new_odo_ptr = strstr(req->uri, "new_odo=");
@@ -2200,6 +2212,7 @@ static esp_err_t set_trip_odo_post_handler(httpd_req_t *req)
 				detectedNumber *= -1;
 			if (detectedNumber > UINT32_MAX)
 				detectedNumber = UINT32_MAX;
+			cur_trip = (uint32_t)detectedNumber;
 			nvs_set_u32(h, vx::nvs::odo::TRIP_M, (uint32_t)detectedNumber);
 			ESP_LOGI(__func__, "Trip updated to %lu m", (uint32_t)detectedNumber);
 			nvs_commit(h);
@@ -2229,6 +2242,7 @@ static esp_err_t set_trip_odo_post_handler(httpd_req_t *req)
 				detectedNumber *= -1;
 			if (detectedNumber > UINT32_MAX)
 				detectedNumber = UINT32_MAX;
+			cur_odo = (uint32_t)detectedNumber;
 			nvs_set_u32(h, vx::nvs::odo::ODOMETER_M, (uint32_t)detectedNumber);
 			ESP_LOGI(__func__, "Odometer updated to %lu m", (uint32_t)detectedNumber);
 			nvs_commit(h);
@@ -2248,8 +2262,18 @@ static esp_err_t set_trip_odo_post_handler(httpd_req_t *req)
 		nvs_close(h);
 		return ESP_FAIL;
 	}
-	// Close NVS if nothing returned before
+	// Store both values in NVS and FRAM so neither store is ahead of the edit
+	nvs_set_u32(h, vx::nvs::odo::ODOMETER_M, cur_odo);
+	nvs_set_u32(h, vx::nvs::odo::TRIP_M, cur_trip);
+	nvs_commit(h);
 	nvs_close(h);
+	esp_err_t fram_err = fram_store_odo(cur_odo, cur_trip);
+	if (fram_err != ESP_OK && fram_err != ESP_ERR_NOT_FOUND) // a missing FRAM is fine: the board then runs on NVS
+	{
+		ESP_LOGE(__func__, "FRAM write failed: %s", esp_err_to_name(fram_err));
+		httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Saved to NVS, but the FRAM write failed");
+		return ESP_FAIL;
+	}
 	httpd_resp_send(req, HTTPD_200, sizeof(HTTPD_200));
 	return ESP_OK;
 }
@@ -2540,8 +2564,12 @@ static esp_err_t nvs_wipe_post_handler(httpd_req_t *req)
 
 	r39_live_reload(); // the live readout falls back to the defaults
 
+	// v0.4: clear the FRAM odometer record too, or the interface board would restore it into the wiped NVS
+	bool fram_wiped = fram_erase_odo() == ESP_OK;
+
 	httpd_resp_set_type(req, "application/json");
-	const char *resp = "{\"status\":\"OK\",\"message\":\"All NVS partitions erased and reinitialized successfully.\"}";
+	const char *resp = fram_wiped ? "{\"status\":\"OK\",\"message\":\"All NVS partitions and the FRAM odometer record erased.\"}"
+								  : "{\"status\":\"OK\",\"message\":\"All NVS partitions erased and reinitialized successfully.\"}";
 	httpd_resp_sendstr(req, resp);
 	return ESP_OK;
 }
@@ -2596,6 +2624,8 @@ static httpd_handle_t start_webserver(void)
 	httpd_register_uri_handler(server, &nvs_wipe_uri);
 	gear_params_web_register(server);
 	r39_web_register(server);
+	httpd_uri_t fram_uri = {.uri = "/api/fram", .method = HTTP_GET, .handler = fram_get_handler};
+	httpd_register_uri_handler(server, &fram_uri);
 
 	// Register WebSocket endpoint /ws
 	httpd_uri_t ws_uri = {
@@ -2770,6 +2800,9 @@ extern "C" void app_main(void)
 		{
 			ESP_LOGW(TAG, "ADS1115 ADC init failed");
 		}
+#if CONFIG_HW_HAS_FRAM
+		fram_web::init();
+#endif
 	}
 	else
 	{

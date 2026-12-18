@@ -54,6 +54,8 @@ Both apps must resolve the same `vx-gear-estimator` commit (see each `dependenci
 | `odometer_m` | `u32` | `0` | Accumulated vehicle total distance in meters. |
 | `trip_m` | `u32` | `0` | Accumulated trip distance in meters. |
 
+On v0.4 boards these keys are the 1 km backup of the FRAM record; the interface board runs from the FRAM unless NVS is ahead. See the [FRAM TOO](../../common/fram/TOO.MD).
+
 ---
 
 ## 3. REST API Endpoints
@@ -131,13 +133,14 @@ sequenceDiagram
 
 ### 3.4 Odometer & Trip Management
 
-- **`GET /odometer`**: Returns `{"odometer_m": <u32>, "trip_m": <u32>}`.
-- **`POST /set_trip_odo`**: Updates `new_odo` and/or `new_trip` in `nvs_odo`.
+- **`GET /odometer`**: Returns `{"odometer_m": <u32>, "trip_m": <u32>, "source": "nvs"|"fram"}`: the value the interface board will use at boot (on v0.4, the FRAM record unless NVS is ahead).
+- **`POST /set_trip_odo`**: Updates `new_odo` and/or `new_trip`. Starts from the current values (FRAM or NVS, as above), writes both keys to `nvs_odo` and, on v0.4, a new FRAM record. Returns 500 if the FRAM is present but its write fails.
+- **`GET /api/fram`** ([`fram_web.hpp`](main/fram_web.hpp)): FRAM status and contents, `{"supported":bool,"present":bool,"size":2048,"active":-1|0|1,"slots":[{"addr","valid","seq","odometer_m","trip_m","pending_pulses"}, ...],"hex":"..."}`. Only `{"supported":false}` on builds without a FRAM.
 
 ### 3.5 NVS Dynamic Inspection & Wipe
 
 - **`GET /nvs/list`**: Scans and enumerates all NVS partitions, namespaces, keys, and values dynamically at runtime as JSON.
-- **`POST /nvs/wipe`**: Safely erases all NVS partitions (`nvs`, `nvs_odo`) and re-initializes them cleanly without forcing an immediate MCU restart.
+- **`POST /nvs/wipe`**: Safely erases all NVS partitions (`nvs`, `nvs_odo`) and re-initializes them cleanly without forcing an immediate MCU restart. On v0.4 it also zeroes both FRAM odometer slots, so the interface board does not restore the old odometer.
 
 ### 3.6 WebSocket Telemetry & OTA Progress Engine (`/ws`)
 
@@ -228,7 +231,7 @@ The Factory App interface uses a responsive 4-tab layout built on top of [Simple
    - Active boot partition information (`ota_0`, `ota_1`, or `factory`).
    - Local firmware upload (`/upload`) and remote CAN target firmware flash (`/flash`).
    - Real-time animated progress bar with percentage, speed (kB/s), and operation status streamed over WebSocket.
-4. **NVS Storage**: Live interactive table listing all active NVS partitions and keys, complete with a safe partition wipe tool (`/nvs/wipe`).
+4. **NVS Storage**: Live interactive table listing all active NVS partitions and keys, complete with a safe partition wipe tool (`/nvs/wipe`). Below it, the FRAM card (`/api/fram`) shows both odometer slots decoded, a map of all 2048 bytes and a hex dump.
 
 ---
 
@@ -237,7 +240,7 @@ The Factory App interface uses a responsive 4-tab layout built on top of [Simple
 1. **Boot Initialization**:
    - Initializes NVS (settings namespaces in the default partition, after copying legacy keys, and `storage` in the `nvs_odo` partition).
    - Copies legacy keys with `vx::nvs::migrateLegacyKeys()`, then writes the default of any missing key: `vx_fuel`/`learn_en`, `full_ohm`, `low_pct` and `vx_coolant`/`hot_degc` (`vx::nvs::loadOrInit()`), `vx_sys`/`boot_slot` (`-1`, only when neither it nor the legacy `lastPart` exists), and `odometer_m`, `trip_m` in `nvs_odo`.
-   - Initializes I2C bus, TCA9555 IO expander (with optional IRQ on `CONFIG_EXP_INT_PIN`), ADS1115 ADC, and MCPWM capture channels.
+   - Initializes I2C bus, TCA9555 IO expander (with optional IRQ on `CONFIG_EXP_INT_PIN`), ADS1115 ADC, the FRAM on v0.4 (`fram_web::init()`, retried by each `/api/fram` call), and MCPWM capture channels.
    - Starts TWAI CAN driver with `dispatch_can_frame` callback for LDB/RDB version and heartbeat monitoring.
    - Spawns background hardware tasks:
      - `adc_processing_task`: Asynchronously samples ADC channels at relaxed intervals (~150ms), performs instantaneous caliber switching with settling delays, and publishes to a protected snapshot buffer.
