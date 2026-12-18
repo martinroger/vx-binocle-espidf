@@ -39,11 +39,14 @@ bennu/
 Delivery packages are built automatically using the repository-level Python tool:
 
 ```bash
-# Build all 3 special delivery packages (ITF_bennu.bin, LDB_bennu.bin, RDB_bennu.bin)
+# Build all special delivery packages (ITF_<hw>_bennu.bin for prev03, v03 and v04, LDB_bennu.bin, RDB_bennu.bin)
 python tools/build_deliveries.py --app all
 
-# Build only ITF delivery package
+# Build only the ITF delivery packages (all hardware revisions)
 python tools/build_deliveries.py --app itf
+
+# Build only the v0.4 ITF delivery package
+python tools/build_deliveries.py --app itf --hw v04
 
 # Package delivery binaries from pre-built factory binaries
 python tools/build_deliveries.py --from-bins dist/

@@ -3,19 +3,23 @@
 Automated Bennu Delivery Package Generator
 =========================================
 Builds factory applications and wraps them into Bennu "special delivery" packages
-for OTA deployment.
+for OTA deployment. The ITF factory app is built once per interface board hardware
+revision (prev03, v03, v04 by default, see --hw), giving ITF_<hw>_bennu.bin like CI.
 
 Usage:
-    python tools/build_deliveries.py [--app {itf,ldb,rdb,all}] [--output-dir DIR] [--from-bins DIR]
+    python tools/build_deliveries.py [--app {itf,ldb,rdb,all}] [--hw {all|prev03,v03,v04}] [--output-dir DIR] [--from-bins DIR]
 """
 
 import argparse
 import hashlib
-import os
+import shlex
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Optional
+
+from hw_revisions import HW_REVISIONS, hw_build_dir, hw_idf_args, resolve_hw_revisions
 
 # Workspace Root
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -29,6 +33,7 @@ TARGET_CONFIGS = {
         "app_bin": "ITF_factory.bin",
         "storage_bin": "storage.bin",
         "output_bennu_bin": "ITF_bennu.bin",
+        "hw_revisions": True,  # built once per interface board hardware revision
     },
     "ldb": {
         "name": "LDB",
@@ -90,31 +95,41 @@ def run_command(cmd: list[str], cwd: Path, description: str) -> None:
         sys.exit(res.returncode)
 
 
-def build_factory_project(target_key: str, runner: list[str], clean: bool = False) -> tuple[Path, Path]:
-    """Build a factory application project and return paths to app.bin and storage.bin."""
+def build_factory_project(
+    target_key: str, runner: list[str], clean: bool = False, hw_rev: Optional[str] = None
+) -> tuple[Path, Path]:
+    """Build a factory application project and return paths to app.bin and storage.bin.
+
+    With hw_rev, the project builds in build/<hw_rev> with its own sdkconfig and the sdkconfig.defaults.<hw_rev>
+    profile.
+    """
     cfg = TARGET_CONFIGS[target_key]
     proj_dir = cfg["project_dir"]
-    build_dir = proj_dir / "build"
+    build_dir = hw_build_dir(proj_dir, hw_rev) if hw_rev else proj_dir / "build"
+    idf_args = hw_idf_args(proj_dir, hw_rev) if hw_rev else []
+    rev_label = f" HW {HW_REVISIONS[hw_rev]}" if hw_rev else ""
 
     print(f"\n========================================================")
-    print(f"  Building Factory App: {cfg['display_name']} ({cfg['name']})")
+    print(f"  Building Factory App: {cfg['display_name']} ({cfg['name']}){rev_label}")
     print(f"========================================================")
 
     if clean:
         if build_dir.exists():
             print(f"[CLEAN] Removing {build_dir}")
             shutil.rmtree(build_dir, ignore_errors=True)
+        # Per-revision builds keep their sdkconfig inside build/<hw_rev>, removed above
         sdkconfig_path = proj_dir / "sdkconfig"
-        if sdkconfig_path.exists():
+        if not hw_rev and sdkconfig_path.exists():
             print(f"[CLEAN] Removing {sdkconfig_path}")
             sdkconfig_path.unlink()
 
     if runner[0] == "eim":
-        cmd = ["eim", "run", "idf.py build", "v5.5.5"]
+        # eim runs the string through a shell: quote the paths and the ';' in SDKCONFIG_DEFAULTS
+        cmd = ["eim", "run", shlex.join(["idf.py", *idf_args, "build"]), "v5.5.5"]
     else:
-        cmd = ["idf.py", "build"]
+        cmd = ["idf.py", *idf_args, "build"]
 
-    run_command(cmd, cwd=proj_dir, description=f"Building {cfg['display_name']}")
+    run_command(cmd, cwd=proj_dir, description=f"Building {cfg['display_name']}{rev_label}")
 
     app_bin_path = build_dir / cfg["app_bin"]
     storage_bin_path = build_dir / cfg["storage_bin"]
@@ -137,14 +152,19 @@ def build_bennu_delivery(
     output_dir: Path,
     runner: list[str],
     clean: bool = False,
+    hw_rev: Optional[str] = None,
 ) -> Path:
     """Build Bennu embedding the specific payload and storage binaries."""
     cfg = TARGET_CONFIGS[target_key]
-    bennu_build_dir = BENNU_DIR / f"build_{target_key}"
-    output_bennu_file = output_dir / cfg["output_bennu_bin"]
+    if hw_rev:
+        bennu_build_dir = BENNU_DIR / f"build_{target_key}_{hw_rev}"
+        output_bennu_file = output_dir / f"{cfg['name']}_{hw_rev}_bennu.bin"  # same name as the CI release asset
+    else:
+        bennu_build_dir = BENNU_DIR / f"build_{target_key}"
+        output_bennu_file = output_dir / cfg["output_bennu_bin"]
 
     print(f"\n========================================================")
-    print(f"  Packaging Bennu Delivery: {cfg['output_bennu_bin']}")
+    print(f"  Packaging Bennu Delivery: {output_bennu_file.name}")
     print(f"========================================================")
     print(f"  Payload: {payload_bin} ({human_size(payload_bin.stat().st_size)})")
     print(f"  Storage: {storage_bin} ({human_size(storage_bin.stat().st_size)})")
@@ -200,14 +220,18 @@ def main():
 ================================================================================
 Automates the compilation and packaging of "special delivery" OTA binaries for
 the three factory applications:
-  1. ITF  -> Interface Board Factory App   ==> ITF_bennu.bin
+  1. ITF  -> Interface Board Factory App   ==> ITF_<hw>_bennu.bin (one per --hw revision)
   2. LDB  -> Left Display Factory App      ==> LDB_bennu.bin
   3. RDB  -> Right Display Factory App     ==> RDB_bennu.bin
+
+Interface board hardware revisions: prev03 (pre-v0.3), v03 (v0.3), v04 (v0.4, FRAM).
+The ITF factory app builds in "factory apps/ITF factory app/build/<hw>" with
+sdkconfig.defaults.<hw> on top of sdkconfig.defaults.
 
 HOW IT WORKS:
   - Compiles the selected factory app (or takes pre-built binaries).
   - Collects the factory application binary and its SPIFFS storage image.
-  - Stages them into an isolated Bennu build folder (bennu/build_<target>).
+  - Stages them into an isolated Bennu build folder (bennu/build_<target>[_<hw>]).
   - Compiles Bennu to embed both binaries into a bootable OTA package.
   - Copies the resulting '<TARGET>_bennu.bin' into the output directory and
     generates MD5 checksums for release verification.
@@ -217,11 +241,16 @@ EXAMPLES:
   Build all 3 delivery packages from scratch:
     python tools/build_deliveries.py --app all
 
-  Build only the Interface Board (ITF) delivery package:
+  Build the Interface Board (ITF) delivery packages for every hardware revision:
     python tools/build_deliveries.py --app itf
+
+  Build only the v0.4 Interface Board delivery package:
+    python tools/build_deliveries.py --app itf --hw v04
 
   Assemble Bennu packages using pre-existing factory build outputs:
     python tools/build_deliveries.py --from-bins "factory apps/ITF factory app/build" --app itf
+    (per revision it looks in <DIR>/<hw>/ first, then for CI asset names such as
+    ITF_factory_app_v04_app.bin and ITF_factory_app_v04_storage.bin)
 
   Clean previous build directories and export to custom path:
     python tools/build_deliveries.py --app all --clean --output-dir dist/release_bins
@@ -236,7 +265,7 @@ EXAMPLES:
         default="all",
         help=(
             "Target application to compile and wrap with Bennu:\n"
-            "  'itf': Interface Board (outputs ITF_bennu.bin)\n"
+            "  'itf': Interface Board (outputs ITF_<hw>_bennu.bin per --hw revision)\n"
             "  'ldb': Left Display Board (outputs LDB_bennu.bin)\n"
             "  'rdb': Right Display Board (outputs RDB_bennu.bin)\n"
             "  'all': All three applications sequentially (default)"
@@ -249,6 +278,14 @@ EXAMPLES:
         help=(
             "Destination directory where '<TARGET>_bennu.bin' packages and\n"
             "'checksums.md5' will be saved (default: dist/delivery)"
+        ),
+    )
+    parser.add_argument(
+        "--hw",
+        default="all",
+        help=(
+            "Interface board hardware revision(s) for the ITF package, comma separated:\n"
+            "  'prev03', 'v03', 'v04', or 'all' (default). LDB and RDB ignore it."
         ),
     )
     parser.add_argument(
@@ -270,6 +307,10 @@ EXAMPLES:
 
     args = parser.parse_args()
     targets = ["itf", "ldb", "rdb"] if args.app == "all" else [args.app]
+    try:
+        hw_revs = resolve_hw_revisions(args.hw)
+    except ValueError as e:
+        parser.error(str(e))
     runner = detect_build_runner()
     output_dir = args.output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -279,6 +320,8 @@ EXAMPLES:
     print("=" * 60)
     print(f"Runner:     {' '.join(runner)}")
     print(f"Targets:    {', '.join(targets)}")
+    if "itf" in targets:
+        print(f"ITF HW revs: {', '.join(hw_revs)}")
     print(f"Output Dir: {output_dir}")
     if args.from_bins:
         print(f"From Bins:  {args.from_bins.resolve()}")
@@ -286,34 +329,54 @@ EXAMPLES:
 
     generated_packages: list[tuple[str, Path, str, str]] = []
 
-    for target_key in targets:
+    builds = [
+        (target_key, hw_rev)
+        for target_key in targets
+        for hw_rev in (hw_revs if TARGET_CONFIGS[target_key].get("hw_revisions") else [None])
+    ]
+
+    for target_key, hw_rev in builds:
         cfg = TARGET_CONFIGS[target_key]
 
         if args.from_bins:
             from_dir = args.from_bins.resolve()
-            app_bin_candidates = [
-                from_dir / cfg["app_bin"],
-                from_dir / f"{cfg['name']}_factory_app.bin",
-                from_dir / f"{cfg['project_dir'].name.replace(' ', '_')}_app.bin",
-            ]
-            storage_bin_candidates = [
-                from_dir / cfg["storage_bin"],
-                from_dir / f"{cfg['name']}_factory_storage.bin",
-                from_dir / f"{cfg['project_dir'].name.replace(' ', '_')}_storage.bin",
-            ]
+            prefix = cfg["project_dir"].name.replace(" ", "_")
+            if hw_rev:
+                # <DIR>/<hw>/ (a project build folder) or CI asset names such as ITF_factory_app_v04_app.bin
+                app_bin_candidates = [from_dir / hw_rev / cfg["app_bin"], from_dir / f"{prefix}_{hw_rev}_app.bin"]
+                storage_bin_candidates = [
+                    from_dir / hw_rev / cfg["storage_bin"],
+                    from_dir / f"{prefix}_{hw_rev}_storage.bin",
+                ]
+            else:
+                app_bin_candidates = []
+                storage_bin_candidates = []
+            if not hw_rev or len(hw_revs) == 1:
+                # A single build: also accept the plain names
+                app_bin_candidates += [
+                    from_dir / cfg["app_bin"],
+                    from_dir / f"{cfg['name']}_factory_app.bin",
+                    from_dir / f"{prefix}_app.bin",
+                ]
+                storage_bin_candidates += [
+                    from_dir / cfg["storage_bin"],
+                    from_dir / f"{cfg['name']}_factory_storage.bin",
+                    from_dir / f"{prefix}_storage.bin",
+                ]
 
             payload_bin = next((p for p in app_bin_candidates if p.exists()), None)
             storage_bin = next((p for p in storage_bin_candidates if p.exists()), None)
 
             if not payload_bin or not storage_bin:
-                print(f"[ERROR] Could not find pre-built binaries for {cfg['name']} in {from_dir}", file=sys.stderr)
+                rev_label = f" ({hw_rev})" if hw_rev else ""
+                print(f"[ERROR] Could not find pre-built binaries for {cfg['name']}{rev_label} in {from_dir}", file=sys.stderr)
                 if not payload_bin:
                     print(f"        Missing app binary (checked: {[str(c) for c in app_bin_candidates]})", file=sys.stderr)
                 if not storage_bin:
                     print(f"        Missing storage binary (checked: {[str(c) for c in storage_bin_candidates]})", file=sys.stderr)
                 sys.exit(1)
         else:
-            payload_bin, storage_bin = build_factory_project(target_key, runner, clean=args.clean)
+            payload_bin, storage_bin = build_factory_project(target_key, runner, clean=args.clean, hw_rev=hw_rev)
 
         bennu_pkg = build_bennu_delivery(
             target_key=target_key,
@@ -322,11 +385,13 @@ EXAMPLES:
             output_dir=output_dir,
             runner=runner,
             clean=args.clean,
+            hw_rev=hw_rev,
         )
 
         md5_hash = calculate_md5(bennu_pkg)
         size_str = human_size(bennu_pkg.stat().st_size)
-        generated_packages.append((cfg["name"], bennu_pkg, size_str, md5_hash))
+        label = f"{cfg['name']} {hw_rev}" if hw_rev else cfg["name"]
+        generated_packages.append((label, bennu_pkg, size_str, md5_hash))
 
     # Write MD5 checksum file
     checksum_file = output_dir / "checksums.md5"
@@ -337,10 +402,10 @@ EXAMPLES:
     print("\n" + "=" * 60)
     print("  🎉 Delivery Package Generation Complete!")
     print("=" * 60)
-    print(f"{'Target':<10} {'Filename':<25} {'Size':<12} {'MD5 Checksum'}")
+    print(f"{'Target':<12} {'Filename':<25} {'Size':<12} {'MD5 Checksum'}")
     print("-" * 60)
     for name, pkg_path, size_str, md5_hash in generated_packages:
-        print(f"{name:<10} {pkg_path.name:<25} {size_str:<12} {md5_hash}")
+        print(f"{name:<12} {pkg_path.name:<25} {size_str:<12} {md5_hash}")
     print("-" * 60)
     print(f"Checksums saved to: {checksum_file}\n")
 

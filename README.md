@@ -139,8 +139,11 @@ For technical specifications, platform constraints, and interaction flows, refer
 This project targets **ESP-IDF v5.5.5** on the **ESP32-S3** architecture (the display stack needs at least v5.5.5, and CI builds with v5.5.5).
 
 ```bash
-# Build all 3 main cluster applications (ITF, Left Display, Right Display)
+# Build all 3 main cluster applications (ITF once per HW revision, Left Display, Right Display)
 python tools/build_main_apps.py --app all
+
+# Build only the v0.4 interface board (--hw takes prev03, v03, v04, a comma list, or all)
+python tools/build_main_apps.py --app itf --hw v04
 
 # Clean previous build & root sdkconfig before building main apps
 python tools/build_main_apps.py --app all --clean
@@ -148,7 +151,7 @@ python tools/build_main_apps.py --app all --clean
 # Export full flashing bundles (bootloader, partition-table, app binary)
 python tools/build_main_apps.py --app itf --flash-bundle --output-dir dist/itf_release
 
-# Generate Bennu Special Delivery Packages (ITF_bennu.bin, LDB_bennu.bin, RDB_bennu.bin)
+# Generate Bennu Special Delivery Packages (ITF_<hw>_bennu.bin per HW revision, LDB_bennu.bin, RDB_bennu.bin)
 python tools/build_deliveries.py --app all
 
 # Check and interactively update project dependencies across all apps
@@ -181,7 +184,7 @@ C++ code reads the choice through `vx::hw` in `hw_revision.hpp` (`REVISION`, `RE
 
 Details, diagrams and the API: [`common/fram/TOO.MD`](common/fram/TOO.MD). The interface board boot sequence, including where the FRAM step sits and how degraded states affect image validation, is in [`interface_board/TOO.MD`](interface_board/TOO.MD#5-boot-sequence).
 
-CI builds the interface board and the ITF factory app once per revision. The release assets carry the revision in their names, for example `interface_board_v04_app.bin`, `ITF_factory_app_v04_storage.bin` and `ITF_v04_bennu.bin`. Flash the image that matches the board.
+CI and the build scripts (`tools/build_main_apps.py`, `tools/build_deliveries.py`, both with `--hw`, default all revisions) build the interface board and the ITF factory app once per revision. The scripts build each revision in `build/<hw>` with its own `sdkconfig` (the same folders as the CMake presets) and name the outputs `interface_board_<hw>.bin` and `ITF_<hw>_bennu.bin`. The release assets carry the revision in their names, for example `interface_board_v04_app.bin`, `ITF_factory_app_v04_storage.bin` and `ITF_v04_bennu.bin`. Flash the image that matches the board.
 
 ### CMake presets (interface board)
 
