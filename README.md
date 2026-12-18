@@ -59,15 +59,15 @@ The table below summarizes external component dependencies managed via `idf_comp
 | :--- | :--- | :--- | :--- |
 | `emulator-console` | `espressif/ESP32_IO_Expander` | `1.1.1` | `*` |
 | `emulator-console` | `espressif/esp-lib-utils` | `0.2.3` | `0.2.*` *(transitive)* |
-| `interface_board` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` *(git: martinroger/twai_daemon)* |
-| `interface_board` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` *(git: martinroger/binocan)* |
-| `interface_board` | `vx-gear-estimator` | `0.1.0` (`0d135d9`) | `main` *(git: martinroger/vx-gear-estimator)* |
-| `interface_board` | `esp-idf-lib/ads111x` | `1.1.14` | `^1.1.14` |
-| `interface_board` | `esp-idf-lib/tca95x5` | `1.0.7` | `^1.0.7` |
+| `interface_board` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` |
+| `interface_board` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` |
+| `interface_board` | `vx-gear-estimator` | `0.1.0` (`0d135d9`) | `main` |
+| `interface_board` | `esp-idf-lib/ads111x` | `1.1.14` | `^1.2.2` |
+| `interface_board` | `esp-idf-lib/tca95x5` | `1.0.7` | `^1.0.8` |
 | `interface_board` | `esp-idf-lib/esp_idf_lib_helpers` | `1.4.0` | `*` *(transitive)* |
 | `interface_board` | `esp-idf-lib/i2cdev` | `2.1.2` | `*` *(transitive)* |
-| `left_screen` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` *(git: martinroger/twai_daemon)* |
-| `left_screen` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` *(git: martinroger/binocan)* |
+| `left_screen` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` |
+| `left_screen` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` |
 | `left_screen` | `lvgl/lvgl` | `9.5.0` | `~9.5.0` |
 | `left_screen` | `espressif/esp_io_expander_tca9554` | `2.0.3` | `~2.0.3` *(via common/display_hw)* |
 | `left_screen` | `espressif/esp_lcd_panel_io_additions` | `1.0.1~1` | `~1.0.1` *(via common/display_hw)* |
@@ -86,8 +86,8 @@ The table below summarizes external component dependencies managed via `idf_comp
 | `left_screen` | `espressif/knob` | `1.1.0` | `1.*` *(transitive)* |
 | `left_screen` | `espressif/libpng` | `1.6.58~2` | `1.*` *(transitive)* |
 | `left_screen` | `espressif/zlib` | `1.3.2~1` | `^1.2.13` *(transitive)* |
-| `right_screen` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` *(git: martinroger/twai_daemon)* |
-| `right_screen` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` *(git: martinroger/binocan)* |
+| `right_screen` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` |
+| `right_screen` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` |
 | `right_screen` | `lvgl/lvgl` | `9.5.0` | `~9.5.0` |
 | `right_screen` | `espressif/esp_io_expander_tca9554` | `2.0.3` | `~2.0.3` *(via common/display_hw)* |
 | `right_screen` | `espressif/esp_lcd_panel_io_additions` | `1.0.1~1` | `~1.0.1` *(via common/display_hw)* |
@@ -106,17 +106,17 @@ The table below summarizes external component dependencies managed via `idf_comp
 | `right_screen` | `espressif/knob` | `1.1.0` | `1.*` *(transitive)* |
 | `right_screen` | `espressif/libpng` | `1.6.58~2` | `1.*` *(transitive)* |
 | `right_screen` | `espressif/zlib` | `1.3.2~1` | `^1.2.13` *(transitive)* |
-| `factory apps/ITF factory app` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` *(git: martinroger/twai_daemon)* |
-| `factory apps/ITF factory app` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` *(git: martinroger/binocan)* |
-| `factory apps/ITF factory app` | `vx-gear-estimator` | `0.1.0` (`0d135d9`) | `main` *(git: martinroger/vx-gear-estimator)* |
-| `factory apps/ITF factory app` | `esp-idf-lib/ads111x` | `1.1.14` | `^1.1.14` |
-| `factory apps/ITF factory app` | `esp-idf-lib/tca95x5` | `1.0.7` | `^1.0.7` |
+| `factory apps/ITF factory app` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` |
+| `factory apps/ITF factory app` | `binocan` | `0.3.0` (`328f1a0`) | `v0.3.0` |
+| `factory apps/ITF factory app` | `vx-gear-estimator` | `0.1.0` (`0d135d9`) | `main` |
+| `factory apps/ITF factory app` | `esp-idf-lib/ads111x` | `1.1.14` | `^1.2.2` |
+| `factory apps/ITF factory app` | `esp-idf-lib/tca95x5` | `1.0.7` | `^1.0.8` |
 | `factory apps/ITF factory app` | `esp-idf-lib/esp_idf_lib_helpers` | `1.4.0` | `*` *(transitive)* |
 | `factory apps/ITF factory app` | `esp-idf-lib/i2cdev` | `2.1.2` | `*` *(transitive)* |
 | `factory apps/ITF factory app` | `espressif/mdns` | `1.14.0` | `*` |
-| `factory apps/left display factory app` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` *(git: martinroger/twai_daemon)* |
+| `factory apps/left display factory app` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` |
 | `factory apps/left display factory app` | `espressif/mdns` | `1.14.0` | `*` |
-| `factory apps/right display factory app` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` *(git: martinroger/twai_daemon)* |
+| `factory apps/right display factory app` | `twai_daemon` | `0.1.0` (`588c470`) | `v0.1.0` |
 | `factory apps/right display factory app` | `espressif/mdns` | `1.14.0` | `*` |
 
 ---

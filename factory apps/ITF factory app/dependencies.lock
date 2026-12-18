@@ -20,12 +20,8 @@ dependencies:
     - esp32p4
     version: 328f1a00d063a65e12164af475b73352e88b8533
   esp-idf-lib/ads111x:
-    component_hash: fd18497adfb7210d750188986bc7cebc048db36abb64fdbe7216d4536083c4a2
+    component_hash: f5d92784a3c31b5d3eb5901c03f6b7dbb08da495d9e8ce3c8f83eaf700ac10f4
     dependencies:
-    - name: esp-idf-lib/esp_idf_lib_helpers
-      registry_url: https://components.espressif.com
-      require: private
-      version: '*'
     - name: esp-idf-lib/i2cdev
       registry_url: https://components.espressif.com
       require: private
@@ -33,60 +29,23 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    targets:
-    - esp32
-    - esp32c2
-    - esp32c3
-    - esp32c5
-    - esp32c6
-    - esp32c61
-    - esp32h2
-    - esp32p4
-    - esp32s2
-    - esp32s3
-    version: 1.1.14
+    version: 1.2.2
   esp-idf-lib/esp_idf_lib_helpers:
-    component_hash: 689853bb8993434f9556af0f2816e808bf77b5d22100144b21f3519993daf237
+    component_hash: 2b46288d7500846fe9f5ca7bfa2597067de9e38d94fb0d6ff834639ab02734ba
     dependencies: []
     source:
       registry_url: https://components.espressif.com
       type: service
-    targets:
-    - esp32
-    - esp32c2
-    - esp32c3
-    - esp32c5
-    - esp32c6
-    - esp32c61
-    - esp32h2
-    - esp32p4
-    - esp32s2
-    - esp32s3
-    version: 1.4.0
+    version: 1.4.2
   esp-idf-lib/i2cdev:
-    component_hash: ad8981cc64533dcaced5107d72e42bcebe79345e194e82795792af531b300ce3
-    dependencies:
-    - name: esp-idf-lib/esp_idf_lib_helpers
-      registry_url: https://components.espressif.com
-      require: private
-      version: '*'
+    component_hash: a8233c99728eaff9fb99ec0e51fa5dbc8baaa2ca268e73a5239a07846e90066d
+    dependencies: []
     source:
       registry_url: https://components.espressif.com
       type: service
-    targets:
-    - esp32
-    - esp32c2
-    - esp32c3
-    - esp32c5
-    - esp32c6
-    - esp32c61
-    - esp32h2
-    - esp32p4
-    - esp32s2
-    - esp32s3
-    version: 2.1.2
+    version: 2.3.0
   esp-idf-lib/tca95x5:
-    component_hash: 4bbdbd82828cf1fd5c03fd07e3ea2cb0f36daf16cb3ac7219d1e5decb9ec04ee
+    component_hash: 8062c55232bd52bdfe106817138bf346355c9bc989e33dfbc5bab22b3362f188
     dependencies:
     - name: esp-idf-lib/esp_idf_lib_helpers
       registry_url: https://components.espressif.com
@@ -99,18 +58,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    targets:
-    - esp32
-    - esp32c2
-    - esp32c3
-    - esp32c5
-    - esp32c6
-    - esp32c61
-    - esp32h2
-    - esp32p4
-    - esp32s2
-    - esp32s3
-    version: 1.0.7
+    version: 1.0.8
   espressif/mdns:
     component_hash: b5b30022c46302eab89c1d2e3b6fb5918a627563a7462f0ee284b22b9a934967
     dependencies:
@@ -145,7 +93,7 @@ dependencies:
     - esp32p4
     version: 588c470339edb609f989f38a4e468037cb0a62e6
   vx-gear-estimator:
-    component_hash: 8493495fe184f6ba49660c2a87ad79873b0840dc48effd206a797a529442c94e
+    component_hash: e5da446bad7a9ec39e39762c9f580333eabff5857791a6d99a9f625677159271
     dependencies:
     - name: idf
       version: '>=5.5.5'
@@ -153,7 +101,7 @@ dependencies:
       git: https://github.com/martinroger/vx-gear-estimator.git
       path: .
       type: git
-    version: 0d135d905e718d89d3d88abb13543b847fa7e7dd
+    version: 6a08ecff5dab35cdfd4d46f523bc38dbec735161
 direct_dependencies:
 - binocan
 - esp-idf-lib/ads111x
@@ -162,6 +110,6 @@ direct_dependencies:
 - idf
 - twai_daemon
 - vx-gear-estimator
-manifest_hash: 180500f59bd5288e1537816372b52863c9cab359bcfc071d3f400df0bf814f46
+manifest_hash: ebc298a00e5970f5dcb01aafb4a7ef8d0c3c7cf81f0139b83235519931ad8583
 target: esp32s3
 version: 2.0.0
