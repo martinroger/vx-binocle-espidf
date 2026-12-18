@@ -20,3 +20,4 @@ bennu/components/payload/*.bin
 # CI caches (ccache and component manager downloads)
 .ccache/
 .idf-component-cache/
+tools/__pycache__
