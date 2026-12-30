@@ -29,6 +29,7 @@ jobs:
       itf_factory: ${{ steps.filter.outputs.itf_factory }}
       ldb_factory: ${{ steps.filter.outputs.ldb_factory }}
       rdb_factory: ${{ steps.filter.outputs.rdb_factory }}
+      ext_factory: ${{ steps.filter.outputs.ext_factory }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -83,6 +84,14 @@ jobs:
             rdb_factory:
               - 'factory apps/right display factory app/**'
               - 'common/*'
+              - 'bennu/**'
+              - *not_docs
+            ext_factory:
+              - 'factory apps/micro ext factory app/**'
+              - 'common/*'
+              - 'common/board_io/**'
+              - 'common/micro_ext/**'
+              - 'common/factory_core/**'
               - 'bennu/**'
               - *not_docs
 
@@ -172,6 +181,15 @@ jobs:
             bennu_target: 'RDB'
             target: 'esp32s3'
             change_key: 'rdb_factory'
+          # bennu_defaults adds the partition table of this board to the Bennu
+          # build: its OTA slots are larger than those Bennu uses by default.
+          - project_path: 'factory apps/micro ext factory app'
+            app_bin: 'micro_ext_factory.bin'
+            extra_bin: 'storage.bin'
+            bennu_target: 'EXT'
+            bennu_defaults: '../factory apps/micro ext factory app/sdkconfig.bennu'
+            target: 'esp32s3'
+            change_key: 'ext_factory'
 
     steps:
       - name: Check if build is needed
@@ -278,7 +296,9 @@ jobs:
           target: ${{ matrix.target }}
           path: 'bennu'
           extra_docker_args: ${{ env.IDF_DOCKER_ARGS }}
-          command: idf.py build && (ccache -s || true)
+          command: >-
+            idf.py ${{ matrix.bennu_defaults && format('-DSDKCONFIG_DEFAULTS="sdkconfig.defaults;{0}"', matrix.bennu_defaults) || '' }} build &&
+            (ccache -s || true)
 
       - name: Collect Bennu Delivery Binary
         if: steps.check.outputs.run_build == 'true' && matrix.bennu_target != ''

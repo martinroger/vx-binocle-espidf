@@ -7,7 +7,7 @@ for OTA deployment. The ITF factory app is built once per interface board hardwa
 revision (prev03, v03, v04 by default, see --hw), giving ITF_<hw>_bennu.bin like CI.
 
 Usage:
-    python tools/build_deliveries.py [--app {itf,ldb,rdb,all}] [--hw {all|prev03,v03,v04}] [--output-dir DIR] [--from-bins DIR]
+    python tools/build_deliveries.py [--app {itf,ldb,rdb,ext,all}] [--hw {all|prev03,v03,v04}] [--output-dir DIR] [--from-bins DIR]
 """
 
 import argparse
@@ -50,6 +50,16 @@ TARGET_CONFIGS = {
         "app_bin": "RDB_factory.bin",
         "storage_bin": "storage.bin",
         "output_bennu_bin": "RDB_bennu.bin",
+    },
+    "ext": {
+        "name": "EXT",
+        "display_name": "Micro Ext Factory App",
+        "project_dir": REPO_ROOT / "factory apps" / "micro ext factory app",
+        "app_bin": "micro_ext_factory.bin",
+        "storage_bin": "storage.bin",
+        "output_bennu_bin": "EXT_bennu.bin",
+        # Added to bennu/sdkconfig.defaults: Bennu must be checked against the larger OTA slots of this board
+        "bennu_defaults": "../factory apps/micro ext factory app/sdkconfig.bennu",
     },
 }
 
@@ -187,16 +197,19 @@ def build_bennu_delivery(
 
     build_dir_str = str(bennu_build_dir.name)
 
-    if runner[0] == "eim":
-        idf_cmd = f"idf.py -B {build_dir_str} build"
-        cmd = ["eim", "run", idf_cmd, "v5.5.5"]
-    else:
-        cmd = [
-            "idf.py",
-            "-B",
-            build_dir_str,
-            "build",
+    bennu_args = ["-B", build_dir_str]
+    if "bennu_defaults" in cfg:
+        # Own sdkconfig in the build folder, because bennu/sdkconfig belongs to the other targets
+        bennu_args += [
+            f"-DSDKCONFIG={bennu_build_dir / 'sdkconfig'}",
+            f"-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;{cfg['bennu_defaults']}",
         ]
+
+    if runner[0] == "eim":
+        # eim runs the string through a shell: quote the paths and the ';' in SDKCONFIG_DEFAULTS
+        cmd = ["eim", "run", shlex.join(["idf.py", *bennu_args, "build"]), "v5.5.5"]
+    else:
+        cmd = ["idf.py", *bennu_args, "build"]
 
     run_command(cmd, cwd=BENNU_DIR, description=f"Building Bennu delivery package for {cfg['name']}")
 
@@ -219,10 +232,11 @@ def main():
   Bennu Special Delivery Package Generator (VX Binocle)
 ================================================================================
 Automates the compilation and packaging of "special delivery" OTA binaries for
-the three factory applications:
+the four factory applications:
   1. ITF  -> Interface Board Factory App   ==> ITF_<hw>_bennu.bin (one per --hw revision)
   2. LDB  -> Left Display Factory App      ==> LDB_bennu.bin
   3. RDB  -> Right Display Factory App     ==> RDB_bennu.bin
+  4. EXT  -> Micro Ext Factory App         ==> EXT_bennu.bin
 
 Interface board hardware revisions: prev03 (pre-v0.3), v03 (v0.3), v04 (v0.4, FRAM).
 The ITF factory app builds in "factory apps/ITF factory app/build/<hw>" with
@@ -238,7 +252,7 @@ HOW IT WORKS:
 """,
         epilog="""
 EXAMPLES:
-  Build all 3 delivery packages from scratch:
+  Build all 4 delivery packages from scratch:
     python tools/build_deliveries.py --app all
 
   Build the Interface Board (ITF) delivery packages for every hardware revision:
@@ -261,14 +275,15 @@ EXAMPLES:
     )
     parser.add_argument(
         "--app",
-        choices=["itf", "ldb", "rdb", "all"],
+        choices=["itf", "ldb", "rdb", "ext", "all"],
         default="all",
         help=(
             "Target application to compile and wrap with Bennu:\n"
             "  'itf': Interface Board (outputs ITF_<hw>_bennu.bin per --hw revision)\n"
             "  'ldb': Left Display Board (outputs LDB_bennu.bin)\n"
             "  'rdb': Right Display Board (outputs RDB_bennu.bin)\n"
-            "  'all': All three applications sequentially (default)"
+            "  'ext': Micro Ext Board (outputs EXT_bennu.bin)\n"
+            "  'all': All four applications sequentially (default)"
         ),
     )
     parser.add_argument(
@@ -285,7 +300,7 @@ EXAMPLES:
         default="all",
         help=(
             "Interface board hardware revision(s) for the ITF package, comma separated:\n"
-            "  'prev03', 'v03', 'v04', or 'all' (default). LDB and RDB ignore it."
+            "  'prev03', 'v03', 'v04', or 'all' (default). The other boards ignore it."
         ),
     )
     parser.add_argument(
@@ -306,7 +321,7 @@ EXAMPLES:
     )
 
     args = parser.parse_args()
-    targets = ["itf", "ldb", "rdb"] if args.app == "all" else [args.app]
+    targets = ["itf", "ldb", "rdb", "ext"] if args.app == "all" else [args.app]
     try:
         hw_revs = resolve_hw_revisions(args.hw)
     except ValueError as e:

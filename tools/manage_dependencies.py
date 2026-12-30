@@ -78,6 +78,13 @@ PROJECT_CONFIGS = [
         "manifest": REPO_ROOT / "factory apps" / "right display factory app" / "main" / "idf_component.yml",
         "category": "factory",
     },
+    {
+        "key": "ext_factory",
+        "display_name": "Micro Ext Factory App",
+        "project_dir": REPO_ROOT / "factory apps" / "micro ext factory app",
+        "manifest": REPO_ROOT / "factory apps" / "micro ext factory app" / "main" / "idf_component.yml",
+        "category": "factory",
+    },
 ]
 
 REGISTRY_API_BASE = "https://components.espressif.com/api/components"
