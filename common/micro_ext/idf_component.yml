@@ -1,0 +1,5 @@
+description: Board layer of the VX Binocle micro ext board (pins, supplies, input table, acquisition)
+dependencies:
+  idf:
+    version: '>=5.5.0'
+  esp-idf-lib/ads111x: ^1.2.2

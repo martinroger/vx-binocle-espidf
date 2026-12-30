@@ -1,0 +1,49 @@
+menu "Micro ext board"
+
+    menu "Pins"
+        config EXT_I2C_SDA_PIN
+            int "I2C SDA"
+            default 9
+        config EXT_I2C_SCL_PIN
+            int "I2C SCL"
+            default 10
+        config EXT_EXPANDER_INT_PIN
+            int "Input expander INT"
+            default 11
+        config EXT_CAN_TX_PIN
+            int "CAN TX"
+            default 47
+        config EXT_CAN_RX_PIN
+            int "CAN RX"
+            default 21
+        config EXT_5V_EN_PIN
+            int "Main 5 V enable (active high)"
+            default 48
+        config EXT_SENSOR1_SUPPLY_PIN
+            int "Sensor supply 1 (active low)"
+            default 8
+        config EXT_SENSOR2_SUPPLY_PIN
+            int "Sensor supply 2 (active low)"
+            default 18
+        config EXT_SENDER_A_RANGE_PIN
+            int "Sender A high range"
+            default 6
+        config EXT_SENDER_B_RANGE_PIN
+            int "Sender B high range"
+            default 7
+        config EXT_PULSE0_PIN
+            int "Pulse input 0"
+            default 17
+        config EXT_PULSE1_PIN
+            int "Pulse input 1"
+            default 16
+        config EXT_PULSE2_PIN
+            int "Pulse input 2"
+            default 15
+    endmenu
+
+    config EXT_PULSE_TIMEOUT_MS
+        int "Pulse inputs read 0 Hz after this long without an edge (ms)"
+        default 1000
+
+endmenu
