@@ -20,7 +20,7 @@ namespace vx::ext
         NotReady,    ///< Not read yet
         Disabled,    ///< Switched off in the input table. The value means nothing.
         Ok,          ///< The value is valid
-        Fault,       ///< The chip did not answer, or a sensor supply that should be on is missing
+        Fault,       ///< Expander or pulse capture failed, or a sensor supply that should be on is missing
         NoSignal,    ///< Pulse input without pulses. A reading, not a fault.
         OpenCircuit, ///< Nothing connected to the sender input. A reading, not a fault.
         SupplyOff    ///< The 5 V supply of the sensor is switched off
@@ -57,7 +57,10 @@ namespace vx::ext
         bool isActive = false;
     };
 
-    /** Whether each chip answered its last access. */
+    /**
+     * Whether each chip answers. An ADC channel that could not be read is 0 counts, like on the interface board, and
+     * keeps the state Ok: only u11 and u12 tell that the chip is gone.
+     */
     struct ChipHealth
     {
         bool u11 = false;
@@ -85,13 +88,6 @@ namespace vx::ext
         ExtSettings settings; ///< In force when the snapshot was copied
     };
 
-    /** One ADC channel after a scan. */
-    struct AdcSample
-    {
-        bool isValid = false;
-        int16_t raw = 0;
-    };
-
     inline constexpr float ADC_VOLTS_PER_COUNT = 4.096f / 32767.0f;
     /** 101k over 22k on the battery, source and sensor channels. */
     inline constexpr float DIVIDER = 123.0f / 22.0f;
@@ -100,16 +96,14 @@ namespace vx::ext
 
     constexpr float pinVolts(int16_t raw) { return static_cast<float>(raw) * ADC_VOLTS_PER_COUNT; }
 
-    inline VoltageReading makeVoltage(bool enabled, const AdcSample &s, float scale)
+    inline VoltageReading makeVoltage(bool enabled, int16_t raw, float scale)
     {
         if (!enabled)
             return {InputState::Disabled, 0.0f};
-        if (!s.isValid)
-            return {InputState::Fault, 0.0f};
-        return {InputState::Ok, pinVolts(s.raw) * scale};
+        return {InputState::Ok, pinVolts(raw) * scale};
     }
 
-    inline SenderSnapshot makeSender(bool enabled, const AdcSample &s, const AdcSample &ref, const io::SenderReading &r)
+    inline SenderSnapshot makeSender(bool enabled, int16_t raw, const io::SenderReading &r)
     {
         SenderSnapshot out;
         out.range = r.range;
@@ -118,18 +112,13 @@ namespace vx::ext
             out.state = InputState::Disabled;
             return out;
         }
-        if (!s.isValid || !ref.isValid)
-        {
-            out.state = InputState::Fault;
-            return out;
-        }
         out.state = r.isOpen ? InputState::OpenCircuit : InputState::Ok;
-        out.volts = pinVolts(s.raw);
+        out.volts = pinVolts(raw);
         out.ohm = r.ohm;
         return out;
     }
 
-    inline SensorReading makeSensor(bool enabled, bool supplyOn, const AdcSample &s, const VoltageReading &source)
+    inline SensorReading makeSensor(bool enabled, bool supplyOn, int16_t raw, float sourceVolts)
     {
         SensorReading out;
         if (!enabled)
@@ -137,24 +126,19 @@ namespace vx::ext
             out.state = InputState::Disabled;
             return out;
         }
-        if (!s.isValid || source.state != InputState::Ok)
-        {
-            out.state = InputState::Fault;
-            return out;
-        }
-        out.volts = pinVolts(s.raw) * DIVIDER;
+        out.volts = pinVolts(raw) * DIVIDER;
         if (!supplyOn)
         {
             out.state = InputState::SupplyOff;
             return out;
         }
-        if (source.volts < SOURCE_MIN_V)
+        if (sourceVolts < SOURCE_MIN_V)
         {
             out.state = InputState::Fault;
             return out;
         }
         out.state = InputState::Ok;
-        out.ratio = out.volts / source.volts;
+        out.ratio = out.volts / sourceVolts;
         return out;
     }
 
@@ -178,13 +162,16 @@ namespace vx::ext
         return out;
     }
 
-    /** @param levels Expander pins, bit 0 = P0. All eight inputs pull their pin low when active. */
-    inline DigitalReading makeDigital(bool enabled, bool chipOk, uint16_t levels, int pin)
+    /**
+     * @param chipOk false when the read failed. The input then keeps its last level.
+     * @param levels Expander pins, bit 0 = P0. All eight inputs pull their pin low when active.
+     */
+    inline DigitalReading makeDigital(bool enabled, bool chipOk, uint16_t levels, int pin, bool lastActive)
     {
         if (!enabled)
             return {InputState::Disabled, false};
         if (!chipOk)
-            return {InputState::Fault, false};
+            return {InputState::Fault, lastActive};
         return {InputState::Ok, ((levels >> pin) & 1u) == 0};
     }
 

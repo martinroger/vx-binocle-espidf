@@ -1,11 +1,15 @@
 /**
  * @file pulse_capture.hpp
- * @brief MCPWM capture of one pulse input. The arithmetic lives in pulse_meter.hpp.
+ * @brief MCPWM capture of one pulse input, with one general purpose timer to detect that pulses stopped.
+ *
+ * Follows mcpwm_capture_helpers.h of the interface board. The arithmetic lives in pulse_meter.hpp. Each input takes one
+ * of the four general purpose timers of the ESP32-S3.
  */
 
 #pragma once
 
 #include "driver/gpio.h"
+#include "driver/gptimer.h"
 #include "driver/mcpwm_cap.h"
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
@@ -50,10 +54,13 @@ namespace vx::io
     private:
         static bool onCapture(mcpwm_cap_channel_handle_t channel, const mcpwm_capture_event_data_t *event, void *self);
 
+        static bool onAlarm(gptimer_handle_t timer, const gptimer_alarm_event_data_t *event, void *self);
+
         mcpwm_cap_channel_handle_t channel = nullptr;
+        gptimer_handle_t timeoutTimer = nullptr; // Set back to 0 by every edge
         uint32_t clockHz = 0;
         bool running = false;
-        mutable portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED; // Meter is written by the interrupt
+        mutable portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED; // Meter is written by both interrupts
         PulseMeter meter;
     };
 }

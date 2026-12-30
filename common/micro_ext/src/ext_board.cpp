@@ -4,6 +4,7 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "ext_scan.hpp"
 #include "i2cdev.h"
 #include "sdkconfig.h"
 
@@ -34,8 +35,8 @@ namespace vx::ext
     static constexpr int SUPPLY_OFF = 1;
 
     static constexpr uint32_t MAIN_5V_SETTLE_MS = 20;
-    static constexpr uint32_t RANGE_SETTLE_MS = 15; // The interface board waits 14 ms
-    static constexpr uint32_t ANALOG_PERIOD_MS = 200;
+    static constexpr uint32_t RANGE_SETTLE_MS = Ads1115Adc::CONVERSION_MS + 5;
+    static constexpr uint32_t ANALOG_PAUSE_MS = 200; // Between two scans
     static constexpr uint32_t DIGITAL_PERIOD_MS = 200; // Also read at once when an input changes
     static constexpr uint32_t PULSE_PERIOD_MS = 25;
 
@@ -78,8 +79,13 @@ namespace vx::ext
             return gpio_set_direction(pin, GPIO_MODE_OUTPUT);
         }
 
-        /** vTaskDelay() may return up to one tick early, and rounds down to nothing at a slow tick rate. */
-        void delayAtLeast(uint32_t ms) { vTaskDelay(pdMS_TO_TICKS(ms) + 1); }
+        /** Converts the channels in @p mask from AIN0 to AIN3. The others stay 0. */
+        void scan(Ads1115Adc &adc, uint8_t mask, int16_t (&raw)[4])
+        {
+            for (uint8_t channel = 0; channel < 4; channel++)
+                if (mask & (1u << channel))
+                    raw[channel] = adc.measureRaw(channel);
+        }
 
         /** One line at the first access and one at each change, not one per scan. */
         void logChange(const char *chip, bool isFirst, bool was, bool is)
@@ -112,7 +118,7 @@ namespace vx::ext
     esp_err_t ExtBoard::powerUp(const ExtSettings &settings)
     {
         ESP_RETURN_ON_ERROR(gpio_set_level(MAIN_5V, 1), TAG, "main 5 V");
-        delayAtLeast(MAIN_5V_SETTLE_MS); // It is the reference of both sensor supplies
+        vTaskDelay(pdMS_TO_TICKS(MAIN_5V_SETTLE_MS)); // It is the reference of both sensor supplies
         Lock lock(mutex);
         isPowered = true;
         active = settings;
@@ -138,8 +144,8 @@ namespace vx::ext
     esp_err_t ExtBoard::startAcquisition()
     {
         ESP_RETURN_ON_ERROR(i2cdev_init(), TAG, "i2cdev");
-        ESP_RETURN_ON_ERROR(u11.begin(I2C_PORT, U11_ADDRESS, SDA, SCL), TAG, "U11");
-        ESP_RETURN_ON_ERROR(u12.begin(I2C_PORT, U12_ADDRESS, SDA, SCL), TAG, "U12");
+        u11Ready = u11.begin(I2C_PORT, U11_ADDRESS, SDA, SCL) == ESP_OK;
+        u12Ready = u12.begin(I2C_PORT, U12_ADDRESS, SDA, SCL) == ESP_OK;
         ESP_RETURN_ON_ERROR(expander.begin({.chip = io::InputExpander::Chip::Tca9554,
                                             .port = I2C_PORT,
                                             .address = EXPANDER_ADDRESS,
@@ -158,7 +164,7 @@ namespace vx::ext
                                 xTaskCreate(analogTask, "ADC_ACQ", 4096, this, 5, nullptr) == pdPASS &&
                                 xTaskCreate(pulseTask, "PULSE_ACQ", 3072, this, 4, nullptr) == pdPASS,
                             ESP_ERR_NO_MEM, TAG, "acquisition tasks");
-        if (expander.attachInterrupt(EXPANDER_INT, digitalTaskHandle) != ESP_OK)
+        if (expander.attachInterrupt(EXPANDER_INT, digitalTaskHandle, CONFIG_EXT_EXPANDER_DEBOUNCE_US) != ESP_OK)
             ESP_LOGW(TAG, "No expander interrupt, inputs are read every %u ms", (unsigned)DIGITAL_PERIOD_MS);
         return ESP_OK;
     }
@@ -207,39 +213,10 @@ namespace vx::ext
 
     void ExtBoard::analogTask(void *self)
     {
-        TickType_t wake = xTaskGetTickCount();
         while (true)
         {
             static_cast<ExtBoard *>(self)->scanAnalog();
-            xTaskDelayUntil(&wake, pdMS_TO_TICKS(ANALOG_PERIOD_MS));
-        }
-    }
-
-    void ExtBoard::convert(const ScanPlan &plan, AdcSample (&s11)[4], AdcSample (&senderRef)[SENDER_COUNT], AdcSample (&s12)[4])
-    {
-        int lastSender = -1;
-        for (int step = 0; step < plan.u11Steps || step < plan.u12Steps; step++)
-        {
-            const bool use11 = step < plan.u11Steps;
-            const bool use12 = step < plan.u12Steps;
-            const bool started11 = use11 && u11.startConversion(plan.u11[step]) == ESP_OK;
-            const bool started12 = use12 && u12.startConversion(plan.u12[step]) == ESP_OK;
-
-            if (use11)
-            {
-                const uint8_t channel = plan.u11[step];
-                AdcSample &s = s11[channel];
-                s.isValid = started11 && u11.finishConversion(s.raw) == ESP_OK;
-                if (channel == U11_SENDER[0] || channel == U11_SENDER[1])
-                    lastSender = channel == U11_SENDER[0] ? 0 : 1;
-                else if (channel == U11_RAIL_3V3 && lastSender >= 0)
-                    senderRef[lastSender] = s;
-            }
-            if (use12)
-            {
-                AdcSample &s = s12[plan.u12[step]];
-                s.isValid = started12 && u12.finishConversion(s.raw) == ESP_OK;
-            }
+            vTaskDelay(pdMS_TO_TICKS(ANALOG_PAUSE_MS));
         }
     }
 
@@ -249,7 +226,7 @@ namespace vx::ext
         sender[index].setRange(range);
     }
 
-    io::SenderReading ExtBoard::updateSender(int index, bool enabled, io::RangeMode mode, AdcSample &sample, AdcSample &ref)
+    io::SenderReading ExtBoard::updateSender(int index, bool enabled, io::RangeMode mode, int16_t &raw, int16_t refRaw)
     {
         if (!enabled)
         {
@@ -257,10 +234,7 @@ namespace vx::ext
                 switchRange(index, io::SenderRange::Low);
             return {};
         }
-        io::SenderReading reading = sender[index].evaluate(sample.raw, ref.raw);
-        if (!sample.isValid || !ref.isValid)
-            return reading;
-
+        const io::SenderReading reading = sender[index].evaluate(raw, refRaw);
         const io::SenderRange wanted = sender[index].wantedRange(reading, mode);
         if (wanted == reading.range)
             return reading;
@@ -269,10 +243,9 @@ namespace vx::ext
         ESP_LOGI(TAG, "Sender %c reads %.1f ohm, switching to the %s range", static_cast<char>('A' + index), reading.ohm,
                  wanted == io::SenderRange::High ? "high" : "low");
         switchRange(index, wanted);
-        delayAtLeast(RANGE_SETTLE_MS);
-        sample.isValid = u11.startConversion(U11_SENDER[index]) == ESP_OK && u11.finishConversion(sample.raw) == ESP_OK;
-        ref.isValid = u11.startConversion(U11_RAIL_3V3) == ESP_OK && u11.finishConversion(ref.raw) == ESP_OK;
-        return sender[index].evaluate(sample.raw, ref.raw);
+        vTaskDelay(pdMS_TO_TICKS(RANGE_SETTLE_MS));
+        raw = u11.measureRaw(U11_SENDER[index]);
+        return sender[index].evaluate(raw, refRaw);
     }
 
     void ExtBoard::scanAnalog()
@@ -286,42 +259,38 @@ namespace vx::ext
                 mode[i] = rangeMode[i];
         }
 
-        AdcSample s11[4], s12[4], senderRef[SENDER_COUNT];
-        const ScanPlan plan = planScan(s);
-        convert(plan, s11, senderRef, s12);
-
+        int16_t raw11[4] = {}, raw12[4] = {};
         SenderSnapshot senders[SENDER_COUNT];
+        if (u11Ready)
+            scan(u11, u11Channels(s), raw11);
         for (int i = 0; i < SENDER_COUNT; i++)
         {
             const bool enabled = s.isEnabled(inputAt(InputId::SenderA, i));
-            const io::SenderReading r = updateSender(i, enabled, mode[i], s11[U11_SENDER[i]], senderRef[i]);
-            senders[i] = makeSender(enabled, s11[U11_SENDER[i]], senderRef[i], r);
+            int16_t &raw = raw11[U11_SENDER[i]];
+            const io::SenderReading r = updateSender(i, enabled && u11Ready, mode[i], raw, raw11[U11_RAIL_3V3]);
+            senders[i] = makeSender(enabled, raw, r);
         }
-
-        ChipHealth health;
-        health.u11 = true;
-        health.u12 = true;
-        for (int i = 0; i < plan.u11Steps; i++)
-            health.u11 = health.u11 && s11[plan.u11[i]].isValid;
-        for (int i = 0; i < plan.u12Steps; i++)
-            health.u12 = health.u12 && s12[plan.u12[i]].isValid;
+        if (u12Ready)
+            scan(u12, u12Channels(s), raw12);
+        const bool u11Ok = u11Ready && u11.isAnswering();
+        const bool u12Ok = u12Ready && u12.isAnswering();
 
         {
             Lock lock(mutex);
             const bool isFirst = latest.analogTimeUs == 0;
-            logChange("U11", isFirst, latest.health.u11, health.u11);
-            logChange("U12", isFirst, latest.health.u12, health.u12);
-            latest.health.u11 = health.u11;
-            latest.health.u12 = health.u12;
+            logChange("U11", isFirst, latest.health.u11, u11Ok);
+            logChange("U12", isFirst, latest.health.u12, u12Ok);
+            latest.health.u11 = u11Ok;
+            latest.health.u12 = u12Ok;
             for (int i = 0; i < SENDER_COUNT; i++)
                 latest.sender[i] = senders[i];
-            latest.battery = makeVoltage(s.isEnabled(InputId::Battery), s11[U11_BATTERY], DIVIDER);
-            latest.rail3v3 = makeVoltage(true, s11[U11_RAIL_3V3], 1.0f);
+            latest.battery = makeVoltage(s.isEnabled(InputId::Battery), raw11[U11_BATTERY], DIVIDER);
+            latest.rail3v3 = makeVoltage(true, raw11[U11_RAIL_3V3], 1.0f);
             for (int i = 0; i < SENSOR_COUNT; i++)
             {
-                latest.source[i] = makeVoltage(true, s12[U12_SOURCE[i]], DIVIDER);
+                latest.source[i] = makeVoltage(true, raw12[U12_SOURCE[i]], DIVIDER);
                 latest.sensor[i] = makeSensor(s.isEnabled(inputAt(InputId::Sensor1, i)), s.supplyEn[i],
-                                              s12[U12_SENSOR[i]], latest.source[i]);
+                                              raw12[U12_SENSOR[i]], latest.source[i].volts);
             }
             latest.analogTimeUs = esp_timer_get_time();
         }
@@ -348,7 +317,7 @@ namespace vx::ext
             logChange("Expander", latest.digitalTimeUs == 0, latest.health.expander, ok);
             latest.health.expander = ok;
             for (int i = 0; i < DIGITAL_COUNT; i++)
-                latest.digital[i] = makeDigital(active.isEnabled(inputAt(InputId::Low1, i)), ok, levels, i);
+                latest.digital[i] = makeDigital(active.isEnabled(inputAt(InputId::Low1, i)), ok, levels, i, latest.digital[i].isActive);
             latest.digitalTimeUs = esp_timer_get_time();
         }
         xEventGroupSetBits(filled, DIGITAL_FILLED);

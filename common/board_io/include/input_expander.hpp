@@ -37,11 +37,15 @@ namespace vx::io
         InputExpander(const InputExpander &) = delete;
         InputExpander &operator=(const InputExpander &) = delete;
 
-        /** Prepares the I2C descriptor. Does not talk to the chip, so a missing chip is reported by read(). */
+        /**
+         * @brief Prepares the I2C descriptor and sets all pins as inputs.
+         *
+         * Only a descriptor error is returned. A chip that does not answer is logged and shows in read().
+         */
         esp_err_t begin(const Config &config);
 
         /**
-         * @brief Reads all pins. Sets them as inputs first when that has not succeeded yet, or after a failed read.
+         * @brief Reads all pins.
          * @param[out] levels Pin levels, bit 0 = P0. Left unchanged on error.
          */
         esp_err_t read(uint16_t &levels);
@@ -50,16 +54,17 @@ namespace vx::io
          * @brief Notifies @p task on every falling edge of the INT line.
          *
          * INT is open drain; the internal pull-up is switched on. A read releases the line.
+         * @param debounceUs Edges closer than this to the last accepted one are ignored
          */
-        esp_err_t attachInterrupt(gpio_num_t intGpio, TaskHandle_t task);
+        esp_err_t attachInterrupt(gpio_num_t intGpio, TaskHandle_t task, uint32_t debounceUs);
 
     private:
         static void onInterrupt(void *self);
-        esp_err_t setAllInputs();
 
         Config cfg;
         i2c_dev_t dev = {};
-        bool configured = false;
         TaskHandle_t notifyTask = nullptr;
+        uint32_t debounceUs = 0;
+        int64_t lastInterruptUs = 0; // Only touched by the interrupt
     };
 }

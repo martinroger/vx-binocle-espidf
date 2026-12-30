@@ -28,80 +28,63 @@ static constexpr uint32_t CLOCK_HZ = 80000000;
 static constexpr uint32_t TICKS_PER_US = CLOCK_HZ / 1000000;
 
 /** Feeds @p periods of a square wave and returns the time of the last rising edge. */
-static int64_t feed(PulseMeter &m, int64_t startUs, int periods, uint32_t periodUs, uint32_t highUs, uint32_t tickOffset = 0)
+static uint32_t feed(PulseMeter &m, uint32_t startUs, int periods, uint32_t periodUs, uint32_t highUs, uint32_t tickOffset = 0)
 {
-    int64_t t = startUs;
-    for (int i = 0; i <= periods; i++)
+    uint32_t t = startUs;
+    for (int i = 0; i < periods; i++, t += periodUs)
     {
-        m.onEdge(true, tickOffset + static_cast<uint32_t>(t) * TICKS_PER_US, t);
-        if (i == periods)
-            break;
-        m.onEdge(false, tickOffset + static_cast<uint32_t>(t + highUs) * TICKS_PER_US, t + highUs);
-        t += periodUs;
+        m.onEdge(true, tickOffset + t * TICKS_PER_US);
+        m.onEdge(false, tickOffset + (t + highUs) * TICKS_PER_US);
     }
+    m.onEdge(true, tickOffset + t * TICKS_PER_US);
     return t;
 }
 
 static void test_pulse_reading()
 {
-    PulseMeter m(1000000);
-    CHECK(!m.read(CLOCK_HZ, 0).hasSignal);
+    PulseMeter m;
+    CHECK(!m.read(CLOCK_HZ).hasSignal);
 
-    const int64_t last = feed(m, 5000, 10, 10000, 2500);
-    const PulseReading r = m.read(CLOCK_HZ, last);
+    feed(m, 5000, 10, 10000, 2500);
+    const PulseReading r = m.read(CLOCK_HZ);
     CHECK(r.hasSignal);
     CHECK(near(r.hz, 100.0f));
     CHECK(near(r.duty, 0.25f));
     CHECK(r.count == 11);
 }
 
-static void test_one_edge_is_not_a_signal()
-{
-    PulseMeter m(1000000);
-    m.onEdge(true, 123, 1000);
-    CHECK(!m.read(CLOCK_HZ, 1000).hasSignal);
-    CHECK(m.read(CLOCK_HZ, 1000).count == 1);
-
-    // A falling edge first, when capture starts in the middle of a pulse
-    PulseMeter n(1000000);
-    n.onEdge(false, 50, 1000);
-    n.onEdge(true, 100, 2000);
-    CHECK(!n.read(CLOCK_HZ, 2000).hasSignal);
-}
-
 static void test_pulse_timeout()
 {
-    PulseMeter m(1000000);
-    const int64_t last = feed(m, 0, 5, 10000, 5000);
-    CHECK(m.read(CLOCK_HZ, last + 1000000).hasSignal);
-    const PulseReading stale = m.read(CLOCK_HZ, last + 1000001);
-    CHECK(!stale.hasSignal);
-    CHECK(stale.hz == 0.0f);
-    CHECK(stale.count == 6);
+    PulseMeter m;
+    const uint32_t last = feed(m, 0, 5, 10000, 5000);
+    m.onTimeout();
+    const PulseReading r = m.read(CLOCK_HZ);
+    CHECK(!r.hasSignal && r.hz == 0.0f && r.duty == 0.0f);
+    CHECK(r.count == 6);
 
-    // The gap must not come out as a period when pulses return
-    const int64_t back = last + 3000000;
-    m.onEdge(true, static_cast<uint32_t>(back) * TICKS_PER_US, back);
-    CHECK(!m.read(CLOCK_HZ, back).hasSignal);
-    m.onEdge(true, static_cast<uint32_t>(back + 20000) * TICKS_PER_US, back + 20000);
-    CHECK(near(m.read(CLOCK_HZ, back + 20000).hz, 50.0f));
+    // As on the interface board: the 2 s without pulses count as one period, until the next rising edge
+    m.onEdge(true, (last + 2000000) * TICKS_PER_US);
+    CHECK(m.read(CLOCK_HZ).hasSignal);
+    CHECK(near(m.read(CLOCK_HZ).hz, 0.5f));
+    m.onEdge(true, (last + 2020000) * TICKS_PER_US);
+    CHECK(near(m.read(CLOCK_HZ).hz, 50.0f));
 }
 
 static void test_capture_timer_wrap()
 {
-    PulseMeter m(1000000);
-    const int64_t last = feed(m, 0, 3, 10000, 5000, 0xFFFFFFFFu - 15000 * TICKS_PER_US); // Wraps during period 2
-    CHECK(near(m.read(CLOCK_HZ, last).hz, 100.0f));
-    CHECK(near(m.read(CLOCK_HZ, last).duty, 0.5f));
+    PulseMeter m;
+    feed(m, 0, 2, 10000, 5000, 0xFFFFFFFFu - 15000 * TICKS_PER_US); // Wraps in the last period
+    CHECK(near(m.read(CLOCK_HZ).hz, 100.0f));
+    CHECK(near(m.read(CLOCK_HZ).duty, 0.5f));
 }
 
-static void test_forget_keeps_count()
+static void test_reset_keeps_count()
 {
-    PulseMeter m(1000000);
-    const int64_t last = feed(m, 0, 3, 10000, 5000);
-    m.forgetPeriod();
-    CHECK(!m.read(CLOCK_HZ, last).hasSignal);
-    CHECK(m.read(CLOCK_HZ, last).count == 4);
+    PulseMeter m;
+    feed(m, 0, 3, 10000, 5000);
+    m.reset();
+    CHECK(!m.read(CLOCK_HZ).hasSignal);
+    CHECK(m.read(CLOCK_HZ).count == 4);
 }
 
 // Round numbers: 3V3 reads 20000 counts, so ohm = k * raw / 20000
@@ -149,10 +132,9 @@ static void test_sender_open_circuit()
 int main()
 {
     test_pulse_reading();
-    test_one_edge_is_not_a_signal();
     test_pulse_timeout();
     test_capture_timer_wrap();
-    test_forget_keeps_count();
+    test_reset_keeps_count();
     test_sender_resistance();
     test_sender_range_choice();
     test_sender_open_circuit();

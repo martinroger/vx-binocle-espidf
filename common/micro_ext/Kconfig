@@ -42,6 +42,10 @@ menu "Micro ext board"
             default 15
     endmenu
 
+    config EXT_EXPANDER_DEBOUNCE_US
+        int "Expander interrupts closer than this to the last one are ignored (us)"
+        default 2000
+
     config EXT_PULSE_TIMEOUT_MS
         int "Pulse inputs read 0 Hz after this long without an edge (ms)"
         default 1000

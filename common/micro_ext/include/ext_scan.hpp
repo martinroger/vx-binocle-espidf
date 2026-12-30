@@ -1,6 +1,6 @@
 /**
  * @file ext_scan.hpp
- * @brief Which ADC channels one scan converts, and in which order.
+ * @brief Which ADC channels one scan converts.
  *
  * Plain C++ with no ESP-IDF include, so it runs in host tests. This is the only file that knows the channel numbers.
  */
@@ -21,38 +21,32 @@ namespace vx::ext
     inline constexpr uint8_t U12_SOURCE[SENSOR_COUNT] = {1, 0};
     inline constexpr uint8_t U12_SENSOR[SENSOR_COUNT] = {3, 2};
 
-    /** Channels in conversion order. The two chips convert at the same time, step by step. */
-    struct ScanPlan
+    /**
+     * @brief Channels of U11 to convert, bit 0 = AIN0. A scan goes from AIN0 to AIN3 like on the interface board.
+     *
+     * The 3V3 rail, which both senders are compared with, is always read, once per scan.
+     */
+    inline uint8_t u11Channels(const ExtSettings &s)
     {
-        static constexpr int MAX_STEPS = 5;
-        uint8_t u11[MAX_STEPS] = {};
-        uint8_t u12[MAX_STEPS] = {};
-        int u11Steps = 0;
-        int u12Steps = 0;
-    };
-
-    /** Each enabled sender is followed by the 3V3 rail it is compared with. 3V3 and the sources are always read. */
-    inline ScanPlan planScan(const ExtSettings &s)
-    {
-        ScanPlan p;
+        uint8_t mask = 1u << U11_RAIL_3V3;
         for (int i = 0; i < SENDER_COUNT; i++)
-        {
-            if (!s.isEnabled(inputAt(InputId::SenderA, i)))
-                continue;
-            p.u11[p.u11Steps++] = U11_SENDER[i];
-            p.u11[p.u11Steps++] = U11_RAIL_3V3;
-        }
-        if (p.u11Steps == 0)
-            p.u11[p.u11Steps++] = U11_RAIL_3V3;
+            if (s.isEnabled(inputAt(InputId::SenderA, i)))
+                mask |= 1u << U11_SENDER[i];
         if (s.isEnabled(InputId::Battery))
-            p.u11[p.u11Steps++] = U11_BATTERY;
+            mask |= 1u << U11_BATTERY;
+        return mask;
+    }
 
+    /** @brief Same for U12. Both sensor supplies are always read. */
+    inline uint8_t u12Channels(const ExtSettings &s)
+    {
+        uint8_t mask = 0;
         for (int i = 0; i < SENSOR_COUNT; i++)
         {
-            p.u12[p.u12Steps++] = U12_SOURCE[i];
+            mask |= 1u << U12_SOURCE[i];
             if (s.isEnabled(inputAt(InputId::Sensor1, i)))
-                p.u12[p.u12Steps++] = U12_SENSOR[i];
+                mask |= 1u << U12_SENSOR[i];
         }
-        return p;
+        return mask;
     }
 }

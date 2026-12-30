@@ -2,7 +2,8 @@
  * @file pulse_meter.hpp
  * @brief Turns the edge timestamps of one pulse input into a frequency, a duty cycle and a pulse count.
  *
- * Plain C++ with no ESP-IDF include, so it runs in host tests. pulse_capture.hpp feeds it from the MCPWM interrupt.
+ * Same arithmetic as mcpwm_capture_helpers.h of the interface board. Plain C++ with no ESP-IDF include, so it runs in
+ * host tests. pulse_capture.hpp feeds it from the MCPWM and timeout interrupts.
  */
 
 #pragma once
@@ -13,7 +14,7 @@ namespace vx::io
 {
     struct PulseReading
     {
-        bool hasSignal = false; ///< false when no full period was seen within the timeout
+        bool hasSignal = false; ///< false after a timeout, or before the first period
         float hz = 0.0f;
         float duty = 0.0f;  ///< 0 to 1, share of the period spent high
         uint32_t count = 0; ///< Rising edges since boot
@@ -22,69 +23,58 @@ namespace vx::io
     class PulseMeter
     {
     public:
-        explicit PulseMeter(uint32_t timeoutUs = 1000000) : timeoutUs(timeoutUs) {}
-
         /**
-         * @brief Records one edge. Called from the capture interrupt.
+         * @brief Records one edge. Always inlined, so that it runs from IRAM with the capture interrupt.
+         *
+         * After a stop, the time since the last pulse counts as one long period until the next rising edge.
          * @param rising true for a rising edge
          * @param ticks Capture timer value at the edge. It may wrap: only differences are used.
-         * @param nowUs Time of the edge in microseconds, used for the timeout
          */
-        void onEdge(bool rising, uint32_t ticks, int64_t nowUs)
+        __attribute__((always_inline)) void onEdge(bool rising, uint32_t ticks)
         {
-            if (isStale(nowUs))
-                forgetPeriod(); // The gap before this edge is not a period
-            lastEdgeUs = nowUs;
-
+            isTimedOut = false;
             if (rising)
             {
-                if (hasRise)
-                    periodTicks = ticks - riseTicks;
+                periodTicks = ticks - riseTicks;
                 riseTicks = ticks;
-                hasRise = true;
                 count++;
             }
-            else if (hasRise)
+            else
             {
                 highTicks = ticks - riseTicks;
             }
         }
 
-        /**
-         * @param clockHz Frequency of the capture timer
-         * @param nowUs Current time in microseconds
-         */
-        PulseReading read(uint32_t clockHz, int64_t nowUs) const
+        /** No edge came within the timeout: the input reads 0 Hz and 0 duty until the next edge. */
+        __attribute__((always_inline)) void onTimeout() { isTimedOut = true; }
+
+        /** @param clockHz Frequency of the capture timer */
+        PulseReading read(uint32_t clockHz) const
         {
             PulseReading r;
             r.count = count;
-            if (periodTicks == 0 || isStale(nowUs))
+            if (isTimedOut || periodTicks == 0)
                 return r;
             r.hasSignal = true;
             r.hz = static_cast<float>(clockHz) / static_cast<float>(periodTicks);
             r.duty = static_cast<float>(highTicks) / static_cast<float>(periodTicks);
-            if (r.duty > 1.0f)
-                r.duty = 1.0f;
             return r;
         }
 
-        /** Drops the current period, for example when the input is switched off. The count is kept. */
-        void forgetPeriod()
+        /** Back to the state at boot, for when the input is switched off. The count is kept. */
+        void reset()
         {
-            hasRise = false;
+            isTimedOut = false;
+            riseTicks = 0;
             periodTicks = 0;
             highTicks = 0;
         }
 
     private:
-        bool isStale(int64_t nowUs) const { return nowUs - lastEdgeUs > static_cast<int64_t>(timeoutUs); }
-
-        uint32_t timeoutUs;
-        int64_t lastEdgeUs = 0;
+        bool isTimedOut = false;
         uint32_t riseTicks = 0;
         uint32_t periodTicks = 0;
         uint32_t highTicks = 0;
         uint32_t count = 0;
-        bool hasRise = false;
     };
 }

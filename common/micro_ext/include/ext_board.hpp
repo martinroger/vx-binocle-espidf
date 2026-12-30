@@ -3,7 +3,7 @@
  * @brief The micro ext board: safe start, supplies, input table and the three acquisition tasks.
  *
  * Call order at boot: holdSafeState(), powerUp(), startAcquisition(), waitFirstSnapshot(). A missing chip never
- * stops this sequence. It shows in the snapshot, and the tasks keep trying to reach it.
+ * stops this sequence, it shows in the snapshot. An ADC that is missing at boot is not read until the next restart.
  */
 
 #pragma once
@@ -11,7 +11,6 @@
 #include "ads1115_adc.hpp"
 #include "esp_err.h"
 #include "ext_inputs.hpp"
-#include "ext_scan.hpp"
 #include "ext_snapshot.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -62,17 +61,18 @@ namespace vx::ext
         void scanAnalog();
         void readDigital();
         void readPulses();
-        void convert(const ScanPlan &plan, AdcSample (&u11)[4], AdcSample (&senderRef)[SENDER_COUNT], AdcSample (&u12)[4]);
-        io::SenderReading updateSender(int index, bool enabled, io::RangeMode mode, AdcSample &sample, AdcSample &ref);
+        io::SenderReading updateSender(int index, bool enabled, io::RangeMode mode, int16_t &raw, int16_t refRaw);
         void switchRange(int index, io::SenderRange range);
         void driveSupplies(const ExtSettings &s);
 
         Ads1115Adc u11;
         Ads1115Adc u12;
+        bool u11Ready = false; // Set up at boot. Written once, before the tasks start, like the two below.
+        bool u12Ready = false;
         io::InputExpander expander;
         io::PulseCaptureTimer captureTimer;
         io::PulseCapture capture[PULSE_COUNT];
-        bool captureReady = false; // Written once, before the tasks start
+        bool captureReady = false;
         io::ResistiveSender sender[SENDER_COUNT]; // Only touched by the analog task
 
         SemaphoreHandle_t mutex;        // Guards everything below
