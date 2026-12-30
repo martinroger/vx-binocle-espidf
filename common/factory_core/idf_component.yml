@@ -1,0 +1,5 @@
+description: Web server, live data, firmware update and NVS pages shared by the VX Binocle factory apps
+dependencies:
+  idf:
+    version: '>=5.5.0'
+  espressif/mdns: '*'

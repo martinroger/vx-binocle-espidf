@@ -1,0 +1,272 @@
+/* Styles shared by the factory app pages, on top of simple.min.css. Taken from the interface board factory app. */
+
+:root {
+    --pill-on: #2e7d32;
+    --pill-on-bg: #e8f5e9;
+    --pill-off: #c62828;
+    --pill-off-bg: #ffebee;
+    --pill-warn: #ef6c00;
+    --pill-warn-bg: #fff3e0;
+    --pill-neutral: #585858;
+    --pill-neutral-bg: #f5f5f5;
+    --badge-bg: #e3f2fd;
+    --badge-text: #0d47a1;
+}
+
+body {
+    grid-template-columns: 1fr min(62rem, 95%) 1fr;
+}
+
+header {
+    padding: 1rem 0.5rem 1.2rem !important;
+    margin-bottom: 1.5rem;
+}
+
+header h1 {
+    font-size: 2.2rem !important;
+    margin: 0.2rem auto !important;
+}
+
+.header-meta {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    font-size: 0.95rem;
+    color: var(--text-light);
+    margin-top: 0.5rem;
+}
+
+.ws-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 12px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    background: #eee;
+    color: #555;
+    transition: all 0.3s;
+}
+
+.ws-badge.connected {
+    background: #e8f5e9;
+    color: #2e7d32;
+}
+
+.ws-badge.reconnecting {
+    background: #fff3e0;
+    color: #ef6c00;
+}
+
+.ws-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+/* Tab Navigation Bar */
+.tab-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    border-bottom: 2px solid var(--border);
+    padding-bottom: 0.5rem;
+    margin-bottom: 1.5rem;
+}
+
+.tab-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text);
+    padding: 0.6rem 1.2rem;
+    font-weight: 600;
+    font-size: 1rem;
+    border-radius: var(--standard-border-radius);
+    cursor: pointer;
+    transition: all 0.15s ease-in-out;
+    margin: 0;
+}
+
+.tab-btn:hover {
+    background: var(--accent-bg);
+    border-color: var(--border);
+}
+
+.tab-btn.active {
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent);
+}
+
+.subtab-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+/* Card Layouts */
+.card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1.2rem;
+    margin-bottom: 1.5rem;
+}
+
+.card {
+    background: var(--accent-bg);
+    border: var(--border-width) solid var(--border);
+    border-radius: var(--standard-border-radius);
+    padding: 1.2rem;
+}
+
+.card h3 {
+    font-size: 1.3rem;
+    margin-top: 0;
+    margin-bottom: 0.8rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.4rem;
+}
+
+/* Pill Switches & Status Badges */
+.pill-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 0.6rem;
+}
+
+.io-pill {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem 0.3rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    font-size: 0.85rem;
+    text-align: center;
+    background: var(--bg);
+    transition: background 0.2s, color 0.2s;
+}
+
+.io-pill .io-name {
+    font-weight: 600;
+    font-size: 0.8rem;
+    margin-bottom: 0.2rem;
+}
+
+.io-pill.ok {
+    background: var(--pill-on-bg);
+    border-color: var(--pill-on);
+    color: var(--pill-on);
+    font-weight: bold;
+}
+
+.io-pill.bad {
+    background: var(--pill-off-bg);
+    border-color: var(--pill-off);
+    color: var(--pill-off);
+    font-weight: bold;
+}
+
+.io-pill.warn {
+    background: var(--pill-warn-bg);
+    border-color: var(--pill-warn);
+    color: var(--pill-warn);
+    font-weight: bold;
+}
+
+.io-pill.off {
+    background: var(--pill-neutral-bg);
+    border-color: var(--border);
+    color: var(--pill-neutral);
+}
+
+/* Progress Bar & Gauges */
+.meter-row {
+    margin-bottom: 0.8rem;
+}
+
+.meter-header {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.9rem;
+    margin-bottom: 0.2rem;
+}
+
+progress {
+    height: 1.1rem;
+    margin-bottom: 0.2rem;
+    width: 100%;
+    border-radius: var(--standard-border-radius);
+    overflow: hidden;
+    border: var(--border-width) solid var(--border);
+    background-color: var(--accent-bg);
+}
+
+progress::-webkit-progress-bar {
+    background-color: var(--accent-bg);
+    border-radius: 0;
+}
+
+progress::-webkit-progress-value {
+    background-color: var(--accent);
+    border-radius: 0;
+}
+
+progress::-moz-progress-bar {
+    background-color: var(--accent);
+    border-radius: 0;
+    transition-property: width;
+    transition-duration: .3s;
+}
+
+/* Partition Indicator Badges */
+.part-badge {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    font-weight: bold;
+    text-transform: uppercase;
+}
+
+.part-running { background: #c8e6c9; color: #1b5e20; }
+.part-prev { background: #fff9c4; color: #f57f17; }
+.part-target { background: #bbdefb; color: #0d47a1; }
+
+/* Form Actions inline */
+.form-row {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-bottom: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.form-row input[type=number], .form-row input[type=text] {
+    flex: 1;
+    min-width: 120px;
+    margin: 0;
+}
+
+.form-row button {
+    margin: 0;
+    white-space: nowrap;
+}
+
+/* Responsive tweaks */
+@media (max-width: 600px) {
+    body { grid-template-columns: 1fr 96% 1fr; font-size: 1rem; }
+    header h1 { font-size: 1.8rem !important; }
+    .tab-btn { flex: 1 1 45%; text-align: center; padding: 0.5rem; font-size: 0.9rem; }
+    .card-grid { grid-template-columns: 1fr; }
+    .pill-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Tab pages: no separation lines, the tab bar already has one */
+main > section { border: 0; margin: 1.5rem 0; padding: 0; }

@@ -255,6 +255,14 @@ namespace vx::ext
         senderRangeMode[senderIndex] = mode;
     }
 
+    io::RangeMode ExtBoard::rangeMode(int senderIndex) const
+    {
+        if (senderIndex < 0 || senderIndex >= SENDER_COUNT)
+            return io::RangeMode::Auto;
+        MutexGuard stateGuard(stateMutex);
+        return senderRangeMode[senderIndex];
+    }
+
     // ---- Analog inputs ----
 
     void ExtBoard::analogTask(void *context)

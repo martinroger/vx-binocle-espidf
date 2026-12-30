@@ -69,6 +69,15 @@ namespace vx::ext
         uint32_t enabledInputsMask = ALL_INPUTS_MASK;       ///< Bit per InputId, 1 = read (Default: all inputs)
         bool supplyEnabled[SENSOR_COUNT] = {false, false}; ///< 5 V supply of sensor 1 and 2 (Default: off)
 
+        /** @param[in] otherSettings Settings to compare with @return true when every switch is the same */
+        bool operator==(const ExtSettings &otherSettings) const
+        {
+            for (int sensorIndex = 0; sensorIndex < SENSOR_COUNT; sensorIndex++)
+                if (supplyEnabled[sensorIndex] != otherSettings.supplyEnabled[sensorIndex])
+                    return false;
+            return enabledInputsMask == otherSettings.enabledInputsMask;
+        }
+
         /**
          * @param[in] input Input to look up
          * @return true when @p input is read

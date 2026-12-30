@@ -25,9 +25,9 @@ namespace vx::ext
     /**
      * @brief The whole board behind one object. An app creates one, for its whole life.
      *
-     * @note Thread safety: snapshot(), settings(), applySettings(), setRangeMode() and waitFirstSnapshot() may be called
-     *       from any task. The start-up calls and powerDown() belong to one task. Nothing here may be called from an
-     *       interrupt.
+     * @note Thread safety: snapshot(), settings(), applySettings(), setRangeMode(), rangeMode(), waitFirstSnapshot()
+     *       and powerDown() may be called from any task. The start-up calls belong to one task. Nothing here may be called
+     *       from an interrupt.
      */
     class ExtBoard
     {
@@ -87,6 +87,9 @@ namespace vx::ext
          * @param[in] mode Auto, or the range to hold
          */
         void setRangeMode(int senderIndex, io::RangeMode mode);
+
+        /** @param[in] senderIndex 0 for A, 1 for B @return Who chooses the range of the sender. Auto for any other index. */
+        io::RangeMode rangeMode(int senderIndex) const;
 
         /** @brief Switches the sensor supplies off, then the main 5 V. Call before a restart. */
         void powerDown();
