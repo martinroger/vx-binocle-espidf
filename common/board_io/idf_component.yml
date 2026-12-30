@@ -1,0 +1,6 @@
+description: Sensor drivers shared by the VX Binocle boards (pulse capture, input expander, resistive sender)
+dependencies:
+  idf:
+    version: '>=5.5.0'
+  esp-idf-lib/pca9557: ^1.0.8
+  esp-idf-lib/tca95x5: ^1.0.8
