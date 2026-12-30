@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="simple.min.css">
+    <link rel="stylesheet" href="factory_core.css">
+    <title>Micro Ext Factory App</title>
+    <style>
+        /* Input table */
+        .in-table { width: 100%; margin: 0; font-size: .95rem; }
+        .in-table td, .in-table th { padding: .4rem .6rem; vertical-align: middle; }
+        .in-table tr.grp th { background: var(--accent-bg); color: var(--text); text-align: left; font-size: .9rem; }
+        .in-table .center { text-align: center; }
+        .in-table tr.disabled td { color: var(--text-light); }
+        .in-table input[type=checkbox] { margin: 0; top: 0; vertical-align: middle; }
+        .pin { font-family: var(--mono-font); font-size: .82rem; color: var(--text-light); }
+
+        /* State badges */
+        .state { display: inline-block; padding: .1rem .5rem; border-radius: 4px; font-size: .8rem; font-weight: 700; white-space: nowrap; }
+        .state.ok { background: var(--pill-on-bg); color: var(--pill-on); }
+        .state.warn { background: var(--pill-warn-bg); color: var(--pill-warn); }
+        .state.bad { background: var(--pill-off-bg); color: var(--pill-off); }
+        .state.off { background: var(--pill-neutral-bg); color: var(--pill-neutral); }
+        #save-state { color: var(--pill-warn); font-weight: 700; }
+
+        /* Live page */
+        #digital-inputs { grid-template-columns: repeat(4, 1fr); }
+        #pulse-inputs { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+        .pulse-box { background: var(--bg); border: 1px solid var(--border); padding: .5rem; border-radius: 4px; text-align: center; }
+        .pulse-box strong { color: var(--accent); }
+        .pulse-box.no-signal strong { color: var(--pill-warn); }
+        .pulse-box.disabled, .meter-row.disabled { opacity: .55; }
+        .detail { color: var(--accent); font-weight: 600; }
+        .range-select { margin: 0; padding: .2rem 1.8rem .2rem .5rem; font-size: .85rem; width: auto; }
+
+        @media (max-width: 600px) {
+            #digital-inputs { grid-template-columns: repeat(2, 1fr); }
+            .in-table { font-size: .85rem; }
+            .in-table .pin-column { display: none; }
+            .in-table td, .in-table th { padding: .4rem .35rem; }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <h1>Micro Ext Factory App</h1>
+        <div class="header-meta">
+            <span>App: <strong id="info">Loading...</strong></span>
+            <div id="ws-badge" class="ws-badge reconnecting"><span class="ws-dot"></span><span id="ws-status-text">Connecting...</span></div>
+        </div>
+    </header>
+
+    <main>
+        <nav class="tab-nav">
+            <button id="btn-tab-live" class="tab-btn active" onclick="switchTab('live')">⚡ Live IO</button>
+            <button id="btn-tab-inputs" class="tab-btn" onclick="switchTab('inputs')">⚙️ Inputs &amp; supplies</button>
+            <button id="btn-tab-ota" class="tab-btn" onclick="switchTab('ota')">🚀 OTA &amp; Partitions</button>
+            <button id="btn-tab-nvs" class="tab-btn" onclick="switchTab('nvs')">💾 NVS Storage</button>
+        </nav>
+
+        <section id="tab-live">
+            <div class="card-grid">
+                <div class="card">
+                    <h3>Digital inputs</h3>
+                    <div id="digital-inputs" class="pill-grid"></div>
+                    <hr>
+                    <h3>Pulse inputs</h3>
+                    <div id="pulse-inputs"></div>
+                    <hr>
+                    <h3>CAN</h3>
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span id="can-state" class="state off">-</span>
+                        <span>Frames received: <strong id="can-frames">-</strong></span>
+                    </div>
+                </div>
+                <div class="card">
+                    <h3>Resistive senders</h3>
+                    <div id="sender-meters"></div>
+                    <hr>
+                    <h3>Voltages</h3>
+                    <div id="voltage-meters"></div>
+                </div>
+            </div>
+        </section>
+
+        <section id="tab-inputs" style="display:none;">
+            <div class="subtab-actions">
+                <button type="button" onclick="sendInputTable({ action: 'save' })">Save to NVS</button>
+                <button type="button" onclick="sendInputTable({ action: 'reload' })">Reload</button>
+                <span id="save-state"></span>
+            </div>
+            <p style="margin:.6rem 0"><small>A switch acts at once. It is kept after a restart only once you save. The main app uses the saved table.</small></p>
+            <table class="in-table">
+                <thead>
+                    <tr><th>Input</th><th class="pin-column">Pin</th><th class="center">Read</th><th class="center">5 V supply</th><th>Live value</th><th>State</th></tr>
+                </thead>
+                <tbody id="input-rows"></tbody>
+            </table>
+        </section>
+
+        <section id="tab-ota" style="display:none;"></section>
+        <section id="tab-nvs" style="display:none;"></section>
+    </main>
+
+    <script src="factory_core.js"></script>
+    <script>
+        'use strict';
+
+        // Names of the inputs in the JSON texts, and how the page calls them
+        const INPUT_GROUPS = [
+            { title: 'Resistive senders', kind: 'sender', inputs: { sender_a: 'Sender A', sender_b: 'Sender B' } },
+            { title: 'Supply', kind: 'voltage', inputs: { battery: 'Battery' } },
+            { title: '5 V sensors', kind: 'sensor', inputs: { sensor_1: 'Sensor 1', sensor_2: 'Sensor 2' } },
+            { title: 'Pulse inputs', kind: 'pulse', inputs: { pulse_0: 'Pulse 0', pulse_1: 'Pulse 1', pulse_2: 'Pulse 2' } },
+            { title: 'Active-low inputs', kind: 'digital', inputs: { low_1: 'Low 1', low_2: 'Low 2', low_3: 'Low 3', low_4: 'Low 4' } },
+            { title: 'Active-high inputs', kind: 'digital', inputs: { high_1: 'High 1', high_2: 'High 2', high_3: 'High 3', high_4: 'High 4' } }
+        ];
+
+        // Text and colour of each state
+        const STATES = {
+            not_ready: ['Waiting', 'off'],
+            disabled: ['Disabled', 'off'],
+            ok: ['OK', 'ok'],
+            fault: ['Fault', 'bad'],
+            no_answer: ['ADC no answer', 'bad'],
+            no_signal: ['No signal', 'warn'],
+            open_circuit: ['Open circuit', 'warn'],
+            supply_off: ['Supply off', 'warn']
+        };
+        const CAN_STATES = { running: ['Running', 'ok'], bus_off: ['Bus off', 'bad'], not_started: ['Not started', 'bad'] };
+
+        // Full scale of each voltage bar, in volts
+        const VOLTAGE_ROWS = [
+            { key: 'battery', label: 'Battery', fullScaleV: 18 },
+            { key: 'rail_3v3', label: '3V3 rail', fullScaleV: 4.096 },
+            { key: 'sensor_1', label: 'Sensor 1', fullScaleV: 6, sourceName: 'source 1' },
+            { key: 'source_1', label: 'Source 1', fullScaleV: 6 },
+            { key: 'sensor_2', label: 'Sensor 2', fullScaleV: 6, sourceName: 'source 2' },
+            { key: 'source_2', label: 'Source 2', fullScaleV: 6 }
+        ];
+        const ADC_FULL_SCALE_V = 4.096;
+
+        /** Lists [name, label] of every input of one kind. */
+        function inputsOfKind(kind) {
+            return INPUT_GROUPS.filter(group => group.kind === kind).flatMap(group => Object.entries(group.inputs));
+        }
+
+        /** Tells whether the reading holds a value worth showing. */
+        function hasValue(reading) {
+            return !['not_ready', 'disabled', 'no_answer', 'fault'].includes(reading.state);
+        }
+
+        function showState(element, [stateText, stateColour]) {
+            element.innerText = stateText;
+            element.className = 'state ' + stateColour;
+        }
+
+        // ---- Live page ----
+
+        function meterHtml(name, label, fullScaleV) {
+            return `<div class="meter-row" id="meter-${name}">
+                <div class="meter-header"><span>${label} <small class="detail" id="detail-${name}"></small></span><strong id="value-${name}">-</strong></div>
+                <progress id="bar-${name}" value="0" max="${fullScaleV}"></progress></div>`;
+        }
+
+        function buildLivePage() {
+            byId('digital-inputs').innerHTML = inputsOfKind('digital').map(([name, label]) =>
+                `<div class="io-pill off" id="pill-${name}"><span class="io-name">${label}</span><span id="value-${name}">-</span></div>`).join('');
+            byId('pulse-inputs').innerHTML = inputsOfKind('pulse').map(([name, label]) =>
+                `<div class="pulse-box" id="box-${name}"><small>${label}</small><br><strong id="value-${name}">-</strong><br>` +
+                `<small id="detail-${name}">-</small><br><small id="count-${name}">-</small></div>`).join('');
+            byId('sender-meters').innerHTML = inputsOfKind('sender').map(([name, label]) => meterHtml(name, label, ADC_FULL_SCALE_V) +
+                `<div class="form-row"><label for="range-${name}"><small>Range ${label.slice(-1)}:</small></label>
+                <select id="range-${name}" class="range-select" onchange="changeSenderRange('${name}')">
+                <option value="auto">Auto</option><option value="low">Low</option><option value="high">High</option></select></div>`).join('');
+            byId('voltage-meters').innerHTML = VOLTAGE_ROWS.map(row => meterHtml(row.key, row.label, row.fullScaleV)).join('');
+        }
+
+        function showMeter(name, reading, voltageV, decimals, detailText) {
+            const isShown = hasValue(reading);
+            byId('meter-' + name).classList.toggle('disabled', reading.state === 'disabled');
+            byId('value-' + name).innerText = isShown ? voltageV.toFixed(decimals) + ' V' : '-';
+            byId('bar-' + name).value = isShown ? Math.max(0, voltageV) : 0;
+            byId('detail-' + name).innerText = isShown ? detailText : STATES[reading.state][0].toLowerCase();
+        }
+
+        function showSender(name, sender) {
+            const resistanceText = sender.state === 'open_circuit' ? 'open circuit' : sender.ohm.toFixed(1) + ' Ω';
+            showMeter(name, sender, sender.pin_v, 3, resistanceText + ', ' + sender.range + ' range');
+            const rangeSelect = byId('range-' + name);
+            if (document.activeElement !== rangeSelect) rangeSelect.value = sender.mode;
+        }
+
+        function showVoltage(row, reading) {
+            let detailText = '';
+            if (reading.state === 'supply_off' || reading.supply_on === false) detailText = 'supply off';
+            else if (row.sourceName) detailText = 'ratio ' + reading.ratio.toFixed(2) + ' of ' + row.sourceName;
+            showMeter(row.key, reading, reading.v, 2, detailText);
+        }
+
+        function showPulse(name, pulse) {
+            const pulseBox = byId('box-' + name);
+            const isShown = hasValue(pulse);
+            pulseBox.classList.toggle('disabled', pulse.state === 'disabled');
+            pulseBox.classList.toggle('no-signal', pulse.state === 'no_signal');
+            byId('value-' + name).innerText = pulse.state === 'ok' ? pulse.hz.toFixed(1) + ' Hz' : isShown ? '0 Hz' : '-';
+            byId('detail-' + name).innerText = pulse.state === 'ok' ? pulse.duty_pct.toFixed(0) + ' % duty' : STATES[pulse.state][0];
+            byId('count-' + name).innerText = isShown ? pulse.count + ' pulses' : '-';
+        }
+
+        function showDigital(name, digital) {
+            const isActive = digital.state === 'ok' && digital.active;
+            byId('pill-' + name).className = 'io-pill ' + (isActive ? 'ok' : digital.state === 'fault' ? 'bad' : 'off');
+            byId('value-' + name).innerText = digital.state !== 'ok' ? STATES[digital.state][0].toUpperCase() : isActive ? 'ACTIVE' : 'INACTIVE';
+        }
+
+        function changeSenderRange(name) {
+            const rangeSelect = byId('range-' + name);
+            postJson('/api/sender_range', { sender: name, mode: rangeSelect.value })
+                .catch(error => alert('Range not changed: ' + error.message))
+                .finally(() => rangeSelect.blur());
+        }
+
+        // ---- Input table ----
+
+        function buildInputTable() {
+            byId('input-rows').innerHTML = INPUT_GROUPS.map(group =>
+                `<tr class="grp"><th colspan="6">${group.title}</th></tr>` + Object.entries(group.inputs).map(([name, label]) =>
+                    `<tr id="row-${name}"><td><strong>${label}</strong></td><td class="pin-column pin" id="pin-${name}">-</td>
+                    <td class="center"><input type="checkbox" id="read-${name}" aria-label="Read ${label}" disabled
+                        onchange="sendInputTable({ inputs: { ${name}: this.checked } })"></td>
+                    <td class="center">${group.kind !== 'sensor' ? '' : `<input type="checkbox" id="supply-${name}" aria-label="5 V supply of ${label}" disabled
+                        onchange="sendInputTable({ supplies: { ${name}: this.checked } })">`}</td>
+                    <td id="live-${name}">-</td><td><span id="state-${name}" class="state off">-</span></td></tr>`).join('')).join('');
+        }
+
+        function showInputTable(table) {
+            Object.entries(table.inputs).forEach(([name, input]) => {
+                byId('pin-' + name).innerText = input.pin;
+                byId('read-' + name).checked = input.read;
+                byId('read-' + name).disabled = false;
+            });
+            Object.entries(table.supplies).forEach(([name, isOn]) => {
+                byId('supply-' + name).checked = isOn;
+                byId('supply-' + name).disabled = false;
+            });
+            byId('save-state').innerText = table.is_saved ? '' : 'Unsaved changes';
+        }
+
+        function refreshInputTable() {
+            return fetchJson('/api/inputs').then(showInputTable)
+                .catch(error => { byId('save-state').innerText = 'Table not loaded: ' + error.message; });
+        }
+
+        /** Sends a change or an action. After an error the switches go back to the table of the board. */
+        function sendInputTable(change) {
+            postJson('/api/inputs', change).then(showInputTable).catch(async error => {
+                await refreshInputTable();
+                alert('Not done: ' + error.message);
+            });
+        }
+
+        /** Text of the "Live value" column. */
+        function liveValueText(kind, reading) {
+            if (!hasValue(reading)) return '-';
+            if (kind === 'sender') return reading.state === 'open_circuit' ? 'Open circuit' : reading.ohm.toFixed(1) + ' Ω';
+            if (kind === 'voltage') return reading.v.toFixed(2) + ' V';
+            if (kind === 'sensor') return reading.v.toFixed(2) + ' V' + (reading.state === 'ok' ? ', ratio ' + reading.ratio.toFixed(2) : '');
+            if (kind === 'pulse') return reading.state === 'ok' ? reading.hz.toFixed(1) + ' Hz, ' + reading.duty_pct.toFixed(0) + ' %' : '0 Hz';
+            return reading.active ? 'Active' : 'Inactive';
+        }
+
+        function showTableReading(kind, name, reading) {
+            byId('row-' + name).classList.toggle('disabled', reading.state === 'disabled');
+            byId('live-' + name).innerText = liveValueText(kind, reading);
+            const isSenderValue = kind === 'sender' && hasValue(reading);
+            showState(byId('state-' + name), isSenderValue
+                ? [reading.range === 'high' ? 'High range' : 'Low range', reading.state === 'ok' ? 'ok' : 'warn']
+                : STATES[reading.state]);
+        }
+
+        // ---- Live messages ----
+
+        function showTelemetry(message) {
+            INPUT_GROUPS.forEach(group => Object.keys(group.inputs).forEach(name => {
+                const reading = message.inputs[name];
+                showTableReading(group.kind, name, reading);
+                if (group.kind === 'sender') showSender(name, reading);
+                else if (group.kind === 'pulse') showPulse(name, reading);
+                else if (group.kind === 'digital') showDigital(name, reading);
+            }));
+            VOLTAGE_ROWS.forEach(row => showVoltage(row, message.inputs[row.key] || message.rails[row.key]));
+            showState(byId('can-state'), CAN_STATES[message.can.state]);
+            byId('can-frames').innerText = message.can.frames;
+        }
+
+        buildLivePage();
+        buildInputTable();
+        refreshInputTable();
+        startFactoryPage({
+            nvsEraseWarning: 'This will reset the input table (every input read, both 5 V sensor supplies off) and all saved settings!',
+            onTelemetry: showTelemetry,
+            onNvsErased: refreshInputTable
+        });
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,6 @@
+build/
+managed_components/
+.vscode/
+partition_table/
+.devcontainer/
+partitionsFromDevice/*

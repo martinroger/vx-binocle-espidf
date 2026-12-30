@@ -1,0 +1,8 @@
+## IDF Component Manager Manifest File
+dependencies:
+  idf:
+    version: '>=5.5.0'
+  # mdns, ads111x, pca9557 and tca95x5 come from the manifests of common/factory_core, common/micro_ext and common/board_io
+  twai_daemon:
+    git: "https://github.com/martinroger/twai_daemon.git"
+    version: "v0.1.0"

@@ -1,0 +1,3 @@
+# Added to bennu/sdkconfig.defaults when Bennu packages this app: Bennu then runs from the OTA slots of this board, which
+# are larger than on the other boards. The path starts in bennu/.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../factory apps/micro ext factory app/partitionTable.csv"
