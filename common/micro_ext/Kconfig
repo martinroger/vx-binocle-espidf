@@ -50,4 +50,9 @@ menu "Micro ext board"
         int "Pulse inputs read 0 Hz after this long without an edge (ms)"
         default 1000
 
+    config EXT_ACQ_CORE_AFFINITY
+        int "Core of the acquisition tasks (-1 = either core)"
+        range -1 1
+        default -1
+
 endmenu

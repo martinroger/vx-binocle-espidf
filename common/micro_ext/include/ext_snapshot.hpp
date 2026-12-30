@@ -2,7 +2,7 @@
  * @file ext_snapshot.hpp
  * @brief One copy of every reading of the board, and the rules that turn raw readings into it.
  *
- * Plain C++ with no ESP-IDF include, so it runs in host tests.
+ * Plain C++ with no ESP-IDF include, so it runs in host tests. The functions keep no state, so any task may call them.
  */
 
 #pragma once
@@ -15,6 +15,7 @@
 
 namespace vx::ext
 {
+    /** @brief What the value of an input means. */
     enum class InputState : uint8_t
     {
         NotReady,    ///< Not read yet
@@ -26,31 +27,40 @@ namespace vx::ext
         SupplyOff    ///< The 5 V supply of the sensor is switched off
     };
 
+    /** @brief A plain voltage: battery, 3V3 rail or sensor supply. */
     struct VoltageReading
     {
         InputState state = InputState::NotReady;
-        float volts = 0.0f;
+        float voltageV = 0.0f; ///< Before the divider, so at the connector or on the rail
     };
+
+    /** @brief A resistive sender. */
     struct SenderSnapshot
     {
         InputState state = InputState::NotReady;
-        float volts = 0.0f; ///< At the ADC pin
-        float ohm = 0.0f;
+        float adcPinV = 0.0f; ///< Voltage at the ADC pin
+        float resistanceOhm = 0.0f;
         io::SenderRange range = io::SenderRange::Low;
     };
+
+    /** @brief A 5 V sensor. */
     struct SensorReading
     {
         InputState state = InputState::NotReady;
-        float volts = 0.0f; ///< At the connector
-        float ratio = 0.0f; ///< Of the sensor's own supply voltage
+        float voltageV = 0.0f;    ///< At the connector
+        float supplyRatio = 0.0f; ///< Share of the sensor's own supply voltage
     };
+
+    /** @brief A pulse input. */
     struct PulseSnapshot
     {
         InputState state = InputState::NotReady;
-        float hz = 0.0f;
-        float duty = 0.0f; ///< 0 to 1
-        uint32_t count = 0;
+        float frequencyHz = 0.0f;
+        float dutyRatio = 0.0f;  ///< Share of the period spent high, 0 to 1
+        uint32_t pulseCount = 0; ///< Rising edges since boot
     };
+
+    /** @brief An active low or active high input. */
     struct DigitalReading
     {
         InputState state = InputState::NotReady;
@@ -58,28 +68,35 @@ namespace vx::ext
     };
 
     /**
-     * Whether each chip answers. An ADC channel that could not be read is 0 counts, like on the interface board, and
-     * keeps the state Ok: only u11 and u12 tell that the chip is gone.
+     * @brief Whether each chip works.
+     *
+     * An ADC channel that could not be read is 0 counts, like on the interface board, and keeps the state Ok: only
+     * isU11Answering and isU12Answering tell that the chip is gone.
      */
     struct ChipHealth
     {
-        bool u11 = false;
-        bool u12 = false;
-        bool expander = false;
-        bool pulseCapture = false;
+        bool isU11Answering = false;        ///< ADC of the senders, the battery and the 3V3 rail
+        bool isU12Answering = false;        ///< ADC of the 5 V sensors and their supplies
+        bool isExpanderAnswering = false;   ///< Expander of the digital inputs
+        bool isPulseCaptureWorking = false; ///< Capture hardware of the ESP32-S3
     };
 
-    /** The analog inputs, the digital inputs and the pulse inputs are refreshed by three tasks at their own rate. */
+    /**
+     * @brief Every reading of the board at one moment.
+     *
+     * The analog, digital and pulse inputs are refreshed by three tasks, each at its own rate, so each group has its
+     * own time stamp.
+     */
     struct SensorSnapshot
     {
-        int64_t analogTimeUs = 0;
-        int64_t digitalTimeUs = 0;
-        int64_t pulseTimeUs = 0;
+        int64_t analogTimeUs = 0;  ///< Time since boot of the last analog scan, 0 = never
+        int64_t digitalTimeUs = 0; ///< Time since boot of the last expander read, 0 = never
+        int64_t pulseTimeUs = 0;   ///< Time since boot of the last pulse reading, 0 = never
 
-        SenderSnapshot sender[SENDER_COUNT];
+        SenderSnapshot sender[SENDER_COUNT]; ///< Sender A, then sender B
         VoltageReading battery;
         VoltageReading rail3v3;
-        VoltageReading source[SENSOR_COUNT]; ///< Output of the 5 V sensor supplies
+        VoltageReading sensorSupply[SENSOR_COUNT]; ///< Output of the 5 V sensor supplies
         SensorReading sensor[SENSOR_COUNT];
         PulseSnapshot pulse[PULSE_COUNT];
         DigitalReading digital[DIGITAL_COUNT]; ///< Low 1 to 4, then High 1 to 4
@@ -88,99 +105,146 @@ namespace vx::ext
         ExtSettings settings; ///< In force when the snapshot was copied
     };
 
+    /** @brief ADS1115 at its 4.096 V full scale. */
     inline constexpr float ADC_VOLTS_PER_COUNT = 4.096f / 32767.0f;
-    /** 101k over 22k on the battery, source and sensor channels. */
-    inline constexpr float DIVIDER = 123.0f / 22.0f;
-    /** Below this, a sensor supply that is switched on is reported as a fault. */
-    inline constexpr float SOURCE_MIN_V = 1.0f;
+    /** @brief 101k over 22k on the battery, sensor supply and sensor channels. */
+    inline constexpr float VOLTAGE_DIVIDER_RATIO = 123.0f / 22.0f;
+    /** @brief Below this, a sensor supply that is switched on is reported as a fault. */
+    inline constexpr float SENSOR_SUPPLY_MIN_V = 1.0f;
 
-    constexpr float pinVolts(int16_t raw) { return static_cast<float>(raw) * ADC_VOLTS_PER_COUNT; }
+    /**
+     * @brief Converts ADC counts to the voltage at the ADC pin.
+     * @param[in] adcRaw ADC counts
+     * @return Voltage in volts
+     */
+    constexpr float adcRawToPinV(int16_t adcRaw) { return static_cast<float>(adcRaw) * ADC_VOLTS_PER_COUNT; }
 
-    inline VoltageReading makeVoltage(bool enabled, int16_t raw, float scale)
+    /**
+     * @brief Builds the reading of a plain voltage.
+     * @param[in] isEnabled Whether the input is read
+     * @param[in] adcRaw ADC counts
+     * @param[in] dividerRatio Voltage before the divider over voltage at the pin, 1 without a divider
+     * @return Disabled, or Ok with the voltage
+     */
+    inline VoltageReading makeVoltageReading(bool isEnabled, int16_t adcRaw, float dividerRatio)
     {
-        if (!enabled)
+        if (!isEnabled)
             return {InputState::Disabled, 0.0f};
-        return {InputState::Ok, pinVolts(raw) * scale};
-    }
-
-    inline SenderSnapshot makeSender(bool enabled, int16_t raw, const io::SenderReading &r)
-    {
-        SenderSnapshot out;
-        out.range = r.range;
-        if (!enabled)
-        {
-            out.state = InputState::Disabled;
-            return out;
-        }
-        out.state = r.isOpen ? InputState::OpenCircuit : InputState::Ok;
-        out.volts = pinVolts(raw);
-        out.ohm = r.ohm;
-        return out;
-    }
-
-    inline SensorReading makeSensor(bool enabled, bool supplyOn, int16_t raw, float sourceVolts)
-    {
-        SensorReading out;
-        if (!enabled)
-        {
-            out.state = InputState::Disabled;
-            return out;
-        }
-        out.volts = pinVolts(raw) * DIVIDER;
-        if (!supplyOn)
-        {
-            out.state = InputState::SupplyOff;
-            return out;
-        }
-        if (sourceVolts < SOURCE_MIN_V)
-        {
-            out.state = InputState::Fault;
-            return out;
-        }
-        out.state = InputState::Ok;
-        out.ratio = out.volts / sourceVolts;
-        return out;
-    }
-
-    inline PulseSnapshot makePulse(bool enabled, bool captureOk, const io::PulseReading &r)
-    {
-        PulseSnapshot out;
-        if (!enabled)
-        {
-            out.state = InputState::Disabled;
-            return out;
-        }
-        if (!captureOk)
-        {
-            out.state = InputState::Fault;
-            return out;
-        }
-        out.state = r.hasSignal ? InputState::Ok : InputState::NoSignal;
-        out.hz = r.hz;
-        out.duty = r.duty;
-        out.count = r.count;
-        return out;
+        return {InputState::Ok, adcRawToPinV(adcRaw) * dividerRatio};
     }
 
     /**
-     * @param chipOk false when the read failed. The input then keeps its last level.
-     * @param levels Expander pins, bit 0 = P0. All eight inputs pull their pin low when active.
+     * @brief Builds the snapshot of a resistive sender.
+     * @param[in] isEnabled Whether the input is read
+     * @param[in] senderRaw ADC counts of the sender
+     * @param[in] reading Resistance computed from the same counts
+     * @return Disabled, OpenCircuit or Ok. The range is always filled.
      */
-    inline DigitalReading makeDigital(bool enabled, bool chipOk, uint16_t levels, int pin, bool lastActive)
+    inline SenderSnapshot makeSenderSnapshot(bool isEnabled, int16_t senderRaw, const io::SenderReading &reading)
     {
-        if (!enabled)
-            return {InputState::Disabled, false};
-        if (!chipOk)
-            return {InputState::Fault, lastActive};
-        return {InputState::Ok, ((levels >> pin) & 1u) == 0};
+        SenderSnapshot senderSnapshot;
+        senderSnapshot.range = reading.range;
+        if (!isEnabled)
+        {
+            senderSnapshot.state = InputState::Disabled;
+            return senderSnapshot;
+        }
+        senderSnapshot.state = reading.isOpen ? InputState::OpenCircuit : InputState::Ok;
+        senderSnapshot.adcPinV = adcRawToPinV(senderRaw);
+        senderSnapshot.resistanceOhm = reading.resistanceOhm;
+        return senderSnapshot;
     }
 
-    /** A silent chip degrades the board only when an input that needs it is read. */
-    inline bool isDegraded(const ChipHealth &h, const ExtSettings &s)
+    /**
+     * @brief Builds the reading of a 5 V sensor.
+     * @param[in] isEnabled Whether the input is read
+     * @param[in] isSupplyEnabled Whether the 5 V supply of the sensor is switched on
+     * @param[in] sensorRaw ADC counts of the sensor
+     * @param[in] supplyV Measured voltage of its supply
+     * @return Disabled, SupplyOff (with the voltage), Fault when the supply is missing (with the voltage), or Ok with
+     *         the voltage and its ratio to the supply
+     */
+    inline SensorReading makeSensorReading(bool isEnabled, bool isSupplyEnabled, int16_t sensorRaw, float supplyV)
     {
-        return (!h.u11 && s.anyEnabled(InputId::SenderA, 3)) ||
-               (!h.u12 && s.anyEnabled(InputId::Sensor1, SENSOR_COUNT)) ||
-               (!h.expander && s.anyEnabled(InputId::Low1, DIGITAL_COUNT)) ||
-               (!h.pulseCapture && s.anyEnabled(InputId::Pulse0, PULSE_COUNT));
+        SensorReading sensorReading;
+        if (!isEnabled)
+        {
+            sensorReading.state = InputState::Disabled;
+            return sensorReading;
+        }
+        sensorReading.voltageV = adcRawToPinV(sensorRaw) * VOLTAGE_DIVIDER_RATIO;
+        if (!isSupplyEnabled)
+        {
+            sensorReading.state = InputState::SupplyOff;
+            return sensorReading;
+        }
+        if (supplyV < SENSOR_SUPPLY_MIN_V)
+        {
+            sensorReading.state = InputState::Fault;
+            return sensorReading;
+        }
+        sensorReading.state = InputState::Ok;
+        sensorReading.supplyRatio = sensorReading.voltageV / supplyV;
+        return sensorReading;
+    }
+
+    /**
+     * @brief Builds the snapshot of a pulse input.
+     * @param[in] isEnabled Whether the input is read
+     * @param[in] isCaptureWorking Whether the capture hardware could be started
+     * @param[in] reading Result of the pulse meter
+     * @return Disabled, Fault, NoSignal (with the pulse count) or Ok
+     */
+    inline PulseSnapshot makePulseSnapshot(bool isEnabled, bool isCaptureWorking, const io::PulseReading &reading)
+    {
+        PulseSnapshot pulseSnapshot;
+        if (!isEnabled)
+        {
+            pulseSnapshot.state = InputState::Disabled;
+            return pulseSnapshot;
+        }
+        if (!isCaptureWorking)
+        {
+            pulseSnapshot.state = InputState::Fault;
+            return pulseSnapshot;
+        }
+        pulseSnapshot.state = reading.hasSignal ? InputState::Ok : InputState::NoSignal;
+        pulseSnapshot.frequencyHz = reading.frequencyHz;
+        pulseSnapshot.dutyRatio = reading.dutyRatio;
+        pulseSnapshot.pulseCount = reading.pulseCount;
+        return pulseSnapshot;
+    }
+
+    /**
+     * @brief Builds the reading of a digital input. All eight inputs pull their expander pin low when active.
+     * @param[in] isEnabled Whether the input is read
+     * @param[in] isReadValid false when the expander could not be read
+     * @param[in] pinLevels Expander pin levels, bit 0 = P0
+     * @param[in] pinIndex Expander pin of the input
+     * @param[in] wasActive Last known level, kept after a failed read
+     * @return Disabled, Fault with the last known level, or Ok
+     */
+    inline DigitalReading makeDigitalReading(bool isEnabled, bool isReadValid, uint16_t pinLevels, int pinIndex, bool wasActive)
+    {
+        if (!isEnabled)
+            return {InputState::Disabled, false};
+        if (!isReadValid)
+            return {InputState::Fault, wasActive};
+        return {InputState::Ok, ((pinLevels >> pinIndex) & 1u) == 0};
+    }
+
+    /**
+     * @brief Tells whether the board has a problem that matters.
+     * @param[in] health State of the chips
+     * @param[in] settings Settings in force
+     * @return true when a chip fails and at least one input that needs it is read
+     */
+    inline bool isDegraded(const ChipHealth &health, const ExtSettings &settings)
+    {
+        constexpr int U11_INPUT_COUNT = SENDER_COUNT + 1; // Both senders and the battery
+        return (!health.isU11Answering && settings.isAnyEnabled(InputId::SenderA, U11_INPUT_COUNT)) ||
+               (!health.isU12Answering && settings.isAnyEnabled(InputId::Sensor1, SENSOR_COUNT)) ||
+               (!health.isExpanderAnswering && settings.isAnyEnabled(InputId::Low1, DIGITAL_COUNT)) ||
+               (!health.isPulseCaptureWorking && settings.isAnyEnabled(InputId::Pulse0, PULSE_COUNT));
     }
 }

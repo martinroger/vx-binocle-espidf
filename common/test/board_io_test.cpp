@@ -10,134 +10,169 @@
 
 using namespace vx::io;
 
-static int failures = 0;
+static int failedChecks = 0;
 
-#define CHECK(cond)                                                          \
+#define CHECK(condition)                                                     \
     do                                                                       \
     {                                                                        \
-        if (!(cond))                                                         \
+        if (!(condition))                                                    \
         {                                                                    \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);      \
-            failures++;                                                      \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition); \
+            failedChecks++;                                                  \
         }                                                                    \
     } while (0)
 
-static bool near(float a, float b, float tolerance = 0.01f) { return std::fabs(a - b) <= tolerance; }
+/**
+ * @brief Compares two values.
+ * @param[in] actual Value to check
+ * @param[in] expected Expected value
+ * @param[in] tolerance Largest accepted difference (Default: 0.01)
+ * @return true when they are close enough
+ */
+static bool isNear(float actual, float expected, float tolerance = 0.01f) { return std::fabs(actual - expected) <= tolerance; }
 
-static constexpr uint32_t CLOCK_HZ = 80000000;
-static constexpr uint32_t TICKS_PER_US = CLOCK_HZ / 1000000;
+static constexpr uint32_t CAPTURE_CLOCK_HZ = 80000000;
+static constexpr uint32_t TICKS_PER_US = CAPTURE_CLOCK_HZ / 1000000;
 
-/** Feeds @p periods of a square wave and returns the time of the last rising edge. */
-static uint32_t feed(PulseMeter &m, uint32_t startUs, int periods, uint32_t periodUs, uint32_t highUs, uint32_t tickOffset = 0)
+/**
+ * @brief Feeds a square wave to a meter. It ends with a rising edge, which closes the last period.
+ * @param[in,out] meter Meter to feed
+ * @param[in] startUs Time of the first rising edge
+ * @param[in] periodCount Number of full periods
+ * @param[in] periodUs Length of one period
+ * @param[in] highTimeUs Time spent high in each period
+ * @param[in] tickOffset Capture timer value at time 0 (Default: 0)
+ * @return Time of the last rising edge, in microseconds
+ */
+static uint32_t feedSquareWave(PulseMeter &meter, uint32_t startUs, int periodCount, uint32_t periodUs, uint32_t highTimeUs,
+                               uint32_t tickOffset = 0)
 {
-    uint32_t t = startUs;
-    for (int i = 0; i < periods; i++, t += periodUs)
+    uint32_t risingEdgeUs = startUs;
+    for (int periodIndex = 0; periodIndex < periodCount; periodIndex++)
     {
-        m.onEdge(true, tickOffset + t * TICKS_PER_US);
-        m.onEdge(false, tickOffset + (t + highUs) * TICKS_PER_US);
+        meter.onEdge(true, tickOffset + risingEdgeUs * TICKS_PER_US);
+        meter.onEdge(false, tickOffset + (risingEdgeUs + highTimeUs) * TICKS_PER_US);
+        risingEdgeUs += periodUs;
     }
-    m.onEdge(true, tickOffset + t * TICKS_PER_US);
-    return t;
+    meter.onEdge(true, tickOffset + risingEdgeUs * TICKS_PER_US);
+    return risingEdgeUs;
 }
 
-static void test_pulse_reading()
+static void testPulseReading()
 {
-    PulseMeter m;
-    CHECK(!m.read(CLOCK_HZ).hasSignal);
+    PulseMeter meter;
+    CHECK(!meter.read(CAPTURE_CLOCK_HZ).hasSignal);
 
-    feed(m, 5000, 10, 10000, 2500);
-    const PulseReading r = m.read(CLOCK_HZ);
-    CHECK(r.hasSignal);
-    CHECK(near(r.hz, 100.0f));
-    CHECK(near(r.duty, 0.25f));
-    CHECK(r.count == 11);
+    feedSquareWave(meter, 5000, 10, 10000, 2500);
+    const PulseReading reading = meter.read(CAPTURE_CLOCK_HZ);
+    CHECK(reading.hasSignal);
+    CHECK(isNear(reading.frequencyHz, 100.0f));
+    CHECK(isNear(reading.dutyRatio, 0.25f));
+    CHECK(reading.pulseCount == 11);
 }
 
-static void test_pulse_timeout()
+static void testPulseTimeout()
 {
-    PulseMeter m;
-    const uint32_t last = feed(m, 0, 5, 10000, 5000);
-    m.onTimeout();
-    const PulseReading r = m.read(CLOCK_HZ);
-    CHECK(!r.hasSignal && r.hz == 0.0f && r.duty == 0.0f);
-    CHECK(r.count == 6);
+    PulseMeter meter;
+    const uint32_t lastRisingEdgeUs = feedSquareWave(meter, 0, 5, 10000, 5000);
+    meter.onTimeout();
+    const PulseReading stoppedReading = meter.read(CAPTURE_CLOCK_HZ);
+    CHECK(!stoppedReading.hasSignal && stoppedReading.frequencyHz == 0.0f && stoppedReading.dutyRatio == 0.0f);
+    CHECK(stoppedReading.pulseCount == 6);
 
     // As on the interface board: the 2 s without pulses count as one period, until the next rising edge
-    m.onEdge(true, (last + 2000000) * TICKS_PER_US);
-    CHECK(m.read(CLOCK_HZ).hasSignal);
-    CHECK(near(m.read(CLOCK_HZ).hz, 0.5f));
-    m.onEdge(true, (last + 2020000) * TICKS_PER_US);
-    CHECK(near(m.read(CLOCK_HZ).hz, 50.0f));
+    meter.onEdge(true, (lastRisingEdgeUs + 2000000) * TICKS_PER_US);
+    CHECK(meter.read(CAPTURE_CLOCK_HZ).hasSignal);
+    CHECK(isNear(meter.read(CAPTURE_CLOCK_HZ).frequencyHz, 0.5f));
+    meter.onEdge(true, (lastRisingEdgeUs + 2020000) * TICKS_PER_US);
+    CHECK(isNear(meter.read(CAPTURE_CLOCK_HZ).frequencyHz, 50.0f));
 }
 
-static void test_capture_timer_wrap()
+static void testCaptureTimerWrap()
 {
-    PulseMeter m;
-    feed(m, 0, 2, 10000, 5000, 0xFFFFFFFFu - 15000 * TICKS_PER_US); // Wraps in the last period
-    CHECK(near(m.read(CLOCK_HZ).hz, 100.0f));
-    CHECK(near(m.read(CLOCK_HZ).duty, 0.5f));
+    PulseMeter meter;
+    const uint32_t offsetThatWraps = 0xFFFFFFFFu - 15000 * TICKS_PER_US; // Wraps in the last period
+    feedSquareWave(meter, 0, 2, 10000, 5000, offsetThatWraps);
+    CHECK(isNear(meter.read(CAPTURE_CLOCK_HZ).frequencyHz, 100.0f));
+    CHECK(isNear(meter.read(CAPTURE_CLOCK_HZ).dutyRatio, 0.5f));
 }
 
-static void test_reset_keeps_count()
+static void testResetKeepsPulseCount()
 {
-    PulseMeter m;
-    feed(m, 0, 3, 10000, 5000);
-    m.reset();
-    CHECK(!m.read(CLOCK_HZ).hasSignal);
-    CHECK(m.read(CLOCK_HZ).count == 4);
+    PulseMeter meter;
+    feedSquareWave(meter, 0, 3, 10000, 5000);
+    meter.reset();
+    CHECK(!meter.read(CAPTURE_CLOCK_HZ).hasSignal);
+    CHECK(meter.read(CAPTURE_CLOCK_HZ).pulseCount == 4);
 }
 
-// Round numbers: 3V3 reads 20000 counts, so ohm = k * raw / 20000
-static constexpr ResistiveSender::Config SENDER = {
-    .kLow = 400.0f, .kHigh = 4000.0f, .correction = 1.0f,
-    .switchToHighOhm = 300.0f, .switchToLowOhm = 275.0f, .openOhm = 3400.0f,
-    .refMinRaw = 18000.0f, .refMaxRaw = 22000.0f, .refDefaultRaw = 20000.0f};
+static constexpr int16_t RAIL_RAW = 20000;
 
-static void test_sender_resistance()
+// Round numbers: resistance = range factor * sender counts / RAIL_RAW
+static constexpr ResistiveSender::Config SENDER_CONFIG = {
+    .lowRangeFactorOhm = 400.0f,
+    .highRangeFactorOhm = 4000.0f,
+    .correctionMultiplier = 1.0f,
+    .switchToHighOhm = 300.0f,
+    .switchToLowOhm = 275.0f,
+    .openCircuitOhm = 3400.0f,
+    .referenceMinRaw = 18000.0f,
+    .referenceMaxRaw = 22000.0f,
+    .referenceDefaultRaw = 20000.0f,
+};
+
+static void testSenderResistance()
 {
-    ResistiveSender s(SENDER);
-    CHECK(near(s.evaluate(5000, 20000).ohm, 100.0f));
-    CHECK(near(s.evaluate(5250, 21000).ohm, 100.0f)); // Follows the rail
-    CHECK(near(s.evaluate(5000, 0).ohm, 100.0f));     // Rail reading out of range: default used
-    CHECK(near(s.evaluate(5000, 30000).ohm, 100.0f));
-    CHECK(s.evaluate(-3, 20000).ohm == 0.0f);
+    ResistiveSender sender(SENDER_CONFIG);
+    CHECK(isNear(sender.evaluate(5000, RAIL_RAW).resistanceOhm, 100.0f));
+    CHECK(isNear(sender.evaluate(5250, 21000).resistanceOhm, 100.0f)); // Follows the rail
+    CHECK(isNear(sender.evaluate(5000, 0).resistanceOhm, 100.0f));     // Rail reading out of range: default used
+    CHECK(isNear(sender.evaluate(5000, 30000).resistanceOhm, 100.0f));
+    CHECK(sender.evaluate(-3, RAIL_RAW).resistanceOhm == 0.0f);
 
-    s.setRange(SenderRange::High);
-    CHECK(near(s.evaluate(5000, 20000).ohm, 1000.0f));
+    sender.setRange(SenderRange::High);
+    CHECK(isNear(sender.evaluate(5000, RAIL_RAW).resistanceOhm, 1000.0f));
 }
 
-static void test_sender_range_choice()
+static void testSenderRangeChoice()
 {
-    ResistiveSender s(SENDER);
-    CHECK(s.wantedRange(s.evaluate(14000, 20000), RangeMode::Auto) == SenderRange::Low);  // 280 ohm
-    CHECK(s.wantedRange(s.evaluate(15500, 20000), RangeMode::Auto) == SenderRange::High); // 310 ohm
+    ResistiveSender sender(SENDER_CONFIG);
+    const SenderReading reading280OhmLow = sender.evaluate(14000, RAIL_RAW);
+    const SenderReading reading310OhmLow = sender.evaluate(15500, RAIL_RAW);
+    CHECK(sender.wantedRange(reading280OhmLow, RangeMode::Auto) == SenderRange::Low);
+    CHECK(sender.wantedRange(reading310OhmLow, RangeMode::Auto) == SenderRange::High);
 
-    s.setRange(SenderRange::High);
-    CHECK(s.wantedRange(s.evaluate(1400, 20000), RangeMode::Auto) == SenderRange::High); // 280 ohm: stays, no flapping
-    CHECK(s.wantedRange(s.evaluate(1350, 20000), RangeMode::Auto) == SenderRange::Low);  // 270 ohm
+    sender.setRange(SenderRange::High);
+    const SenderReading reading280OhmHigh = sender.evaluate(1400, RAIL_RAW);
+    const SenderReading reading270OhmHigh = sender.evaluate(1350, RAIL_RAW);
+    CHECK(sender.wantedRange(reading280OhmHigh, RangeMode::Auto) == SenderRange::High); // Stays, no flapping
+    CHECK(sender.wantedRange(reading270OhmHigh, RangeMode::Auto) == SenderRange::Low);
 
-    CHECK(s.wantedRange(s.evaluate(1400, 20000), RangeMode::Low) == SenderRange::Low);
-    CHECK(s.wantedRange(s.evaluate(10, 20000), RangeMode::High) == SenderRange::High);
+    CHECK(sender.wantedRange(reading280OhmHigh, RangeMode::Low) == SenderRange::Low);
+    CHECK(sender.wantedRange(reading270OhmHigh, RangeMode::High) == SenderRange::High);
 }
 
-static void test_sender_open_circuit()
+static void testSenderOpenCircuit()
 {
-    ResistiveSender s(SENDER);
-    CHECK(!s.evaluate(20000, 20000).isOpen); // The low range cannot tell
-    s.setRange(SenderRange::High);
-    CHECK(s.evaluate(17500, 20000).isOpen); // 3500 ohm
-    CHECK(!s.evaluate(16500, 20000).isOpen);
+    ResistiveSender sender(SENDER_CONFIG);
+    CHECK(!sender.evaluate(20000, RAIL_RAW).isOpen); // The low range cannot tell
+    sender.setRange(SenderRange::High);
+    CHECK(sender.evaluate(17500, RAIL_RAW).isOpen); // 3500 ohm
+    CHECK(!sender.evaluate(16500, RAIL_RAW).isOpen);
 }
 
 int main()
 {
-    test_pulse_reading();
-    test_pulse_timeout();
-    test_capture_timer_wrap();
-    test_reset_keeps_count();
-    test_sender_resistance();
-    test_sender_range_choice();
-    test_sender_open_circuit();
-    std::printf(failures ? "%d check(s) failed\n" : "All checks passed\n", failures);
-    return failures ? 1 : 0;
+    testPulseReading();
+    testPulseTimeout();
+    testCaptureTimerWrap();
+    testResetKeepsPulseCount();
+    testSenderResistance();
+    testSenderRangeChoice();
+    testSenderOpenCircuit();
+    if (failedChecks > 0)
+        std::printf("%d check(s) failed\n", failedChecks);
+    else
+        std::printf("All checks passed\n");
+    return failedChecks > 0 ? 1 : 0;
 }
